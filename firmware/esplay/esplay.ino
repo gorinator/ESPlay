@@ -1,0 +1,254 @@
+/*
+ * ESPlay — ретро-игровая консоль на базе ESP32-C3
+ *
+ * Функции:
+ *   · Wi-Fi точка доступа (AP mode)
+ *   · Веб-сервер — раздаёт файлы из LittleFS потоком (без загрузки в RAM)
+ *   · DNS captive portal — телефон сам открывает браузер при подключении
+ *   · Поддержка gzip-файлов (экономия флеша)
+ *
+ * Библиотека сервера: WebServer (встроена в ESP32 Arduino core v2+).
+ * Причина выбора вместо ESPAsyncWebServer: нулевые внешние зависимости,
+ * стабильна, не требует FreeRTOS-задач. ESPAsyncWebServer даёт прирост
+ * при 10+ одновременных соединениях — для консоли с одним игроком это
+ * избыточно и добавляет сложность отладки.
+ *
+ * ─── КАК ЗАЛИТЬ data/ В ФЛЕШ ────────────────────────────────────────
+ *
+ *  Arduino IDE 1.x:
+ *    1. Скачай плагин: https://github.com/me-no-dev/arduino-esp32fs-plugin
+ *    2. Распакуй в <Arduino>/tools/ESP32FS/tool/esp32fs.jar
+ *    3. Перезапусти IDE
+ *    4. Tools → "ESP32 LittleFS Data Upload"
+ *
+ *  Arduino IDE 2.x:
+ *    1. Скачай VSIX: https://github.com/earlephilhower/arduino-littlefs-upload
+ *    2. Ctrl+Shift+P → "Upload LittleFS to Pico/ESP8266/ESP32"
+ *
+ *  PlatformIO (platformio.ini):
+ *    board_build.filesystem = littlefs
+ *    Команда: pio run -t uploadfs
+ *
+ *  Важно: перед заливкой данных закрой Serial Monitor!
+ *  Папка data/ должна находиться рядом с esplay.ino
+ *
+ * ─── НАСТРОЙКИ ПЛАТЫ В ARDUINO IDE ─────────────────────────────────
+ *  Board:              ESP32C3 Dev Module
+ *  USB CDC On Boot:    Enabled   ← обязательно для Serial по USB-C
+ *  Flash Size:         4MB (32Mb)
+ *  Partition Scheme:   Default 4MB with spiffs  (или minimal spiffs)
+ *  Upload Speed:       921600
+ *
+ * Лицензия: MIT
+ */
+
+#include <WiFi.h>
+#include <DNSServer.h>
+#include <WebServer.h>
+#include <LittleFS.h>
+
+// ═══════════════════════════════════════════════════════════
+//   НАСТРОЙКИ — меняй здесь, не трогай код ниже
+// ═══════════════════════════════════════════════════════════
+const char*     AP_SSID     = "ESPlay";
+const char*     AP_PASSWORD = "";              // "" = открытая сеть
+const IPAddress AP_IP(192, 168, 4, 1);
+const IPAddress AP_SUBNET(255, 255, 255, 0);
+const uint16_t  HTTP_PORT   = 80;
+const uint8_t   DNS_PORT    = 53;
+// ═══════════════════════════════════════════════════════════
+
+DNSServer  dnsServer;
+WebServer  webServer(HTTP_PORT);
+
+// ─── MIME-типы по расширению ─────────────────────────────────────────
+String getMime(const String& path) {
+  if (path.endsWith(".html") || path.endsWith(".htm"))
+    return "text/html; charset=utf-8";
+  if (path.endsWith(".css"))  return "text/css";
+  if (path.endsWith(".js"))   return "application/javascript";
+  if (path.endsWith(".json")) return "application/json";
+  if (path.endsWith(".png"))  return "image/png";
+  if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
+  if (path.endsWith(".gif"))  return "image/gif";
+  if (path.endsWith(".svg"))  return "image/svg+xml";
+  if (path.endsWith(".ico"))  return "image/x-icon";
+  if (path.endsWith(".nes"))  return "application/octet-stream";
+  if (path.endsWith(".wasm")) return "application/wasm";
+  return "text/plain";
+}
+
+// ─── Потоковая отдача файла из LittleFS (не грузит файл в RAM) ───────
+bool serveFile(const String& path) {
+  // Сначала ищем gzip-версию — меньше передавать по Wi-Fi
+  String gzPath = path + ".gz";
+  if (LittleFS.exists(gzPath)) {
+    File f = LittleFS.open(gzPath, "r");
+    if (f) {
+      webServer.sendHeader("Content-Encoding", "gzip");
+      webServer.sendHeader("Cache-Control", "public, max-age=3600");
+      webServer.streamFile(f, getMime(path));
+      f.close();
+      return true;
+    }
+  }
+
+  if (!LittleFS.exists(path)) return false;
+
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+
+  webServer.sendHeader("Cache-Control", "public, max-age=3600");
+  webServer.streamFile(f, getMime(path));
+  f.close();
+  return true;
+}
+
+// ─── Captive portal: редирект любого URL на главную ──────────────────
+void captiveRedirect() {
+  webServer.sendHeader("Location",
+    String("http://") + AP_IP.toString() + "/", true);
+  webServer.send(302, "text/plain", "");
+}
+
+// ─── Основной обработчик: ищет файл в LittleFS ───────────────────────
+void handleRequest() {
+  String path = webServer.uri();
+
+  // Убрать query string
+  int q = path.indexOf('?');
+  if (q >= 0) path = path.substring(0, q);
+
+  // Убрать пустой путь / корень
+  if (path == "/" || path.isEmpty()) path = "/index.html";
+
+  if (!serveFile(path)) {
+    webServer.send(404, "text/html; charset=utf-8",
+      F("<!DOCTYPE html><html><head>"
+        "<meta charset='UTF-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<style>"
+        "body{background:#0a0a0f;color:#00ff41;font-family:'Courier New',monospace;"
+        "display:flex;flex-direction:column;align-items:center;justify-content:center;"
+        "height:100vh;margin:0;gap:16px}"
+        "h1{font-size:3rem;text-shadow:0 0 20px #00ff41}"
+        "a{color:#00e5ff;text-decoration:none;border:1px solid #00e5ff;padding:8px 20px}"
+        "</style></head><body>"
+        "<h1>404</h1>"
+        "<p>Файл не найден</p>"
+        "<a href='/'>← МЕНЮ</a>"
+        "</body></html>"));
+  }
+}
+
+// ─── Вывод содержимого LittleFS в Serial для отладки ─────────────────
+void listDir(const char* dirPath, int depth) {
+  File dir = LittleFS.open(dirPath);
+  if (!dir || !dir.isDirectory()) return;
+
+  File entry = dir.openNextFile();
+  while (entry) {
+    for (int i = 0; i < depth * 2; i++) Serial.print(' ');
+    if (entry.isDirectory()) {
+      Serial.printf("[%s/]\n", entry.name());
+      // Рекурсивный обход подпапки
+      String sub = String(dirPath);
+      if (!sub.endsWith("/")) sub += "/";
+      sub += entry.name();
+      listDir(sub.c_str(), depth + 1);
+    } else {
+      Serial.printf("%-32s %6u B\n", entry.name(), (unsigned)entry.size());
+    }
+    entry = dir.openNextFile();
+  }
+  dir.close();
+}
+
+// ─── setup ───────────────────────────────────────────────────────────
+void setup() {
+  Serial.begin(115200);
+  delay(600);   // ждём инициализации USB CDC (ESP32-C3 нативный USB)
+
+  Serial.println(F("\n╔══════════════════════════════╗"));
+  Serial.println(F("║   ESPlay v1.0  |  ESP32-C3   ║"));
+  Serial.println(F("╚══════════════════════════════╝\n"));
+
+  // ── LittleFS ──────────────────────────────────────────────────────
+  if (!LittleFS.begin(false)) {
+    Serial.println(F("[!] LittleFS не смонтирована. Пробую форматировать..."));
+    if (!LittleFS.begin(true)) {
+      Serial.println(F("[ERR] LittleFS недоступна!"));
+      Serial.println(F("      Залей данные: Tools → ESP32 LittleFS Data Upload"));
+    } else {
+      Serial.println(F("[OK] LittleFS отформатирована (данные нужно залить заново)"));
+    }
+  } else {
+    Serial.println(F("[OK] LittleFS смонтирована"));
+
+    // Размер файловой системы
+    size_t total = LittleFS.totalBytes();
+    size_t used  = LittleFS.usedBytes();
+    Serial.printf("     Использовано: %u / %u байт (%.1f%%)\n",
+                  (unsigned)used, (unsigned)total,
+                  total ? 100.0f * used / total : 0.0f);
+
+    Serial.println(F("     Файлы:"));
+    listDir("/", 1);
+    Serial.println();
+  }
+
+  // ── Wi-Fi точка доступа ───────────────────────────────────────────
+  WiFi.mode(WIFI_AP);
+  WiFi.softAPConfig(AP_IP, AP_IP, AP_SUBNET);
+
+  bool apOk = (strlen(AP_PASSWORD) == 0)
+    ? WiFi.softAP(AP_SSID)
+    : WiFi.softAP(AP_SSID, AP_PASSWORD);
+
+  if (apOk) {
+    Serial.printf("[OK] AP запущена: SSID=\"%s\"", AP_SSID);
+    if (strlen(AP_PASSWORD)) Serial.printf("  пароль=\"%s\"", AP_PASSWORD);
+    else Serial.print("  (открытая сеть)");
+    Serial.printf("  IP=%s\n", AP_IP.toString().c_str());
+  } else {
+    Serial.println(F("[ERR] Не удалось запустить AP!"));
+  }
+
+  // ── DNS captive portal ────────────────────────────────────────────
+  // Резолвит ВСЕ домены на наш IP — телефон видит captive portal
+  dnsServer.start(DNS_PORT, "*", AP_IP);
+  Serial.println(F("[OK] DNS captive portal запущен"));
+
+  // ── Маршруты captive portal ───────────────────────────────────────
+  // Android (Chrome, AOSP)
+  webServer.on("/generate_204",               captiveRedirect);
+  webServer.on("/gen_204",                    captiveRedirect);
+  // Windows NCSI
+  webServer.on("/connecttest.txt",            captiveRedirect);
+  webServer.on("/ncsi.txt",                   captiveRedirect);
+  webServer.on("/redirect",                   captiveRedirect);
+  // Apple iOS / macOS
+  webServer.on("/hotspot-detect.html",        captiveRedirect);
+  webServer.on("/library/test/success.html",  captiveRedirect);
+  webServer.on("/canonical.html",             captiveRedirect);
+  webServer.on("/success.txt",                captiveRedirect);
+  // Firefox
+  webServer.on("/firefox-detect",             captiveRedirect);
+
+  // Все остальные запросы → файлы из LittleFS
+  webServer.onNotFound(handleRequest);
+  webServer.begin();
+
+  Serial.printf("[OK] Веб-сервер запущен на порту %d\n", HTTP_PORT);
+  Serial.println(F("\n════════════════════════════════"));
+  Serial.printf("  Подключись к Wi-Fi: \"%s\"\n", AP_SSID);
+  Serial.printf("  Открывай браузер:   http://%s/\n",
+                AP_IP.toString().c_str());
+  Serial.println(F("════════════════════════════════\n"));
+}
+
+// ─── loop ────────────────────────────────────────────────────────────
+void loop() {
+  dnsServer.processNextRequest();
+  webServer.handleClient();
+}

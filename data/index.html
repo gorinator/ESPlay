@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a0f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>ESPlay</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    header {
+      text-align: center;
+      padding: 32px 16px 12px;
+    }
+
+    .logo {
+      font-size: clamp(2.2rem, 12vw, 3.2rem);
+      font-weight: bold;
+      letter-spacing: 0.35em;
+      color: var(--green);
+      text-shadow:
+        0 0 8px  var(--green),
+        0 0 18px var(--green),
+        0 0 40px rgba(0, 255, 65, 0.4);
+      animation: flicker 5s infinite;
+    }
+
+    /* Мигающий курсор после заголовка */
+    .cursor {
+      display: inline-block;
+      width: 0.55em;
+      height: 1em;
+      background: var(--green);
+      vertical-align: middle;
+      margin-left: 2px;
+      animation: blink 1s step-end infinite;
+      box-shadow: 0 0 8px var(--green);
+    }
+
+    .tagline {
+      margin-top: 8px;
+      font-size: 0.72rem;
+      letter-spacing: 0.25em;
+      color: var(--cyan);
+      opacity: 0.75;
+      text-transform: uppercase;
+    }
+
+    .section-label {
+      text-align: center;
+      font-size: 0.65rem;
+      letter-spacing: 0.3em;
+      color: rgba(0, 229, 255, 0.4);
+      padding: 18px 16px 10px;
+      text-transform: uppercase;
+    }
+
+    /* ─── Сетка игр ─── */
+    .games-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      padding: 0 14px 28px;
+      max-width: 500px;
+      margin: 0 auto;
+    }
+
+    .game-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 22px 8px 18px;
+      min-height: 108px;
+      background: var(--dim);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      text-decoration: none;
+      color: var(--green);
+      overflow: hidden;
+      /* Угловые акценты через outline + box-shadow */
+      transition: background 0.08s, box-shadow 0.08s;
+    }
+
+    /* Диагональный блик */
+    .game-card::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        135deg,
+        rgba(0, 255, 65, 0.04) 0%,
+        transparent 55%
+      );
+      pointer-events: none;
+    }
+
+    /* Угловые маркеры */
+    .game-card::after {
+      content: '';
+      position: absolute;
+      top: 4px; right: 4px;
+      width: 6px; height: 6px;
+      border-top: 1px solid var(--green);
+      border-right: 1px solid var(--green);
+      opacity: 0.5;
+    }
+
+    .game-card:active {
+      background: rgba(0, 255, 65, 0.14);
+      border-color: var(--green);
+      box-shadow: 0 0 14px rgba(0, 255, 65, 0.25) inset;
+    }
+
+    /* NES-карточка — синий акцент */
+    .game-card.nes {
+      border-color: rgba(0, 229, 255, 0.28);
+      color: var(--cyan);
+    }
+    .game-card.nes::after {
+      border-color: var(--cyan);
+    }
+    .game-card.nes:active {
+      background: rgba(0, 229, 255, 0.12);
+      border-color: var(--cyan);
+      box-shadow: 0 0 14px rgba(0, 229, 255, 0.25) inset;
+    }
+
+    .game-icon {
+      font-size: 2.4rem;
+      line-height: 1;
+      margin-bottom: 10px;
+    }
+
+    .game-name {
+      font-size: 0.88rem;
+      font-weight: bold;
+      letter-spacing: 0.18em;
+    }
+
+    .game-badge {
+      margin-top: 5px;
+      font-size: 0.56rem;
+      letter-spacing: 0.15em;
+      color: rgba(0, 229, 255, 0.55);
+    }
+
+    .game-card.nes .game-badge {
+      color: rgba(0, 229, 255, 0.75);
+    }
+
+    /* ─── Футер ─── */
+    footer {
+      text-align: center;
+      padding: 12px 16px 20px;
+      font-size: 0.58rem;
+      letter-spacing: 0.1em;
+      color: rgba(0, 255, 65, 0.28);
+    }
+
+    /* ─── Анимации ─── */
+    @keyframes flicker {
+      0%, 92%, 100% { opacity: 1; }
+      93%           { opacity: 0.75; }
+      94%           { opacity: 1; }
+      96%           { opacity: 0.55; }
+      97%           { opacity: 1; }
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50%      { opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="logo">ESPLAY<span class="cursor"></span></div>
+    <div class="tagline">Ретро-консоль &middot; Offline &middot; Wi-Fi</div>
+  </header>
+
+  <p class="section-label">// Выбор игры</p>
+
+  <main class="games-grid">
+
+    <a href="/games/snake.html" class="game-card">
+      <span class="game-icon">🐍</span>
+      <span class="game-name">SNAKE</span>
+      <span class="game-badge">CLASSIC</span>
+    </a>
+
+    <a href="/games/tetris.html" class="game-card">
+      <span class="game-icon">🟩</span>
+      <span class="game-name">TETRIS</span>
+      <span class="game-badge">CLASSIC</span>
+    </a>
+
+    <a href="/games/breakout.html" class="game-card">
+      <span class="game-icon">🏓</span>
+      <span class="game-name">BREAKOUT</span>
+      <span class="game-badge">CLASSIC</span>
+    </a>
+
+    <a href="/games/frogger.html" class="game-card">
+      <span class="game-icon">🐸</span>
+      <span class="game-name">FROGGER</span>
+      <span class="game-badge">CLASSIC</span>
+    </a>
+
+    <a href="/games/sokoban.html" class="game-card">
+      <span class="game-icon">📦</span>
+      <span class="game-name">SOKOBAN</span>
+      <span class="game-badge">PUZZLE</span>
+    </a>
+
+    <a href="/nes/player.html" class="game-card nes">
+      <span class="game-icon">🎮</span>
+      <span class="game-name">NES</span>
+      <span class="game-badge">HOMEBREW</span>
+    </a>
+
+  </main>
+
+  <footer>ESPlay v1.0 &nbsp;·&nbsp; MIT &nbsp;·&nbsp; 192.168.4.1</footer>
+</body>
+</html>

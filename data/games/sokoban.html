@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!--
+  Sokoban — ESPlay
+  Игровая логика по мотивам: straker
+  https://gist.github.com/straker/6e4d79c33a2a4b0d38e8
+  Лицензия оригинала: CC0 1.0 Universal (Public Domain Dedication)
+  Лицензия изменений: MIT
+  Статус: в разработке
+-->
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>Sokoban — ESPlay</title>
+  <style>
+    :root { --bg: #0a0a0f; --green: #00ff41; --cyan: #00e5ff; --font: 'Courier New', Courier, monospace; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--green); font-family: var(--font);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-height: 100dvh; gap: 20px; -webkit-tap-highlight-color: transparent;
+    }
+    body::after {
+      content: ''; position: fixed; inset: 0;
+      background: repeating-linear-gradient(to bottom, transparent 0px, transparent 3px, rgba(0,0,0,0.07) 3px, rgba(0,0,0,0.07) 4px);
+      pointer-events: none; z-index: 9999;
+    }
+    .icon { font-size: 3.5rem; }
+    h1 { font-size: 2rem; letter-spacing: 0.3em; text-shadow: 0 0 12px var(--green); }
+    .status { color: var(--cyan); font-size: 0.8rem; letter-spacing: 0.15em; }
+    .dots { animation: dots 1.5s steps(4, end) infinite; }
+    @keyframes dots { 0%,100%{content:'.'} 33%{content:'..'} 66%{content:'...'} }
+    a {
+      color: var(--cyan); text-decoration: none; padding: 10px 24px;
+      border: 1px solid rgba(0,229,255,0.4); font-size: 0.82rem; letter-spacing: 0.1em;
+    }
+    a:active { background: rgba(0,229,255,0.1); }
+  </style>
+</head>
+<body>
+  <span class="icon">📦</span>
+  <h1>SOKOBAN</h1>
+  <p class="status">СКОРО<span class="dots"></span></p>
+  <a href="/">← МЕНЮ</a>
+</body>
+</html>

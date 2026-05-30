@@ -1,0 +1,62 @@
+/*
+ * ESPlay — Global Styles
+ * MIT License
+ */
+
+:root {
+  --bg:       #0a0a0f;
+  --bg2:      #0f0f1a;
+  --green:    #00ff41;
+  --cyan:     #00e5ff;
+  --magenta:  #ff00ff;
+  --red:      #ff0055;
+  --dim:      rgba(0, 255, 65, 0.07);
+  --border:   rgba(0, 255, 65, 0.28);
+  --font:     'Courier New', Courier, monospace;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--green);
+  font-family: var(--font);
+  min-height: 100dvh;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Эффект сканлайнов — накладывается поверх всего */
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px, transparent 3px,
+    rgba(0, 0, 0, 0.06) 3px, rgba(0, 0, 0, 0.06) 4px
+  );
+  pointer-events: none;
+  z-index: 9999;
+}
+
+a {
+  color: var(--cyan);
+  text-decoration: none;
+}
+
+button {
+  font-family: var(--font);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}

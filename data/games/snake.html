@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<!--
+  Snake — ESPlay
+  Игровая логика по мотивам: straker
+  https://gist.github.com/straker/81b59eecf70da93af396f963596dfdc3
+  Лицензия оригинала: CC0 1.0 Universal (Public Domain Dedication)
+  Добавлено для ESPlay: тачскрин-управление (свайпы + D-pad), мобильный UI
+  Лицензия изменений: MIT
+-->
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>Snake — ESPlay</title>
+  <style>
+    :root {
+      --bg:    #0a0a0f;
+      --green: #00ff41;
+      --cyan:  #00e5ff;
+      --red:   #ff0055;
+      --font:  'Courier New', Courier, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      /* Запрет прокрутки страницы во время игры */
+      overflow: hidden;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--green);
+      font-family: var(--font);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      /* touch-action: none применяется только к canvas */
+    }
+
+    /* Сканлайны */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        to bottom,
+        transparent 0px, transparent 3px,
+        rgba(0, 0, 0, 0.07) 3px, rgba(0, 0, 0, 0.07) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* ─── Навигационная панель ─── */
+    nav {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-bottom: 1px solid rgba(0, 255, 65, 0.18);
+      flex-shrink: 0;
+    }
+
+    nav a {
+      color: var(--cyan);
+      text-decoration: none;
+      font-size: 0.82rem;
+      letter-spacing: 0.05em;
+      padding: 4px 8px;
+      border: 1px solid rgba(0, 229, 255, 0.3);
+    }
+
+    nav a:active {
+      background: rgba(0, 229, 255, 0.1);
+    }
+
+    .nav-title {
+      font-size: 1rem;
+      font-weight: bold;
+      letter-spacing: 0.25em;
+      text-shadow: 0 0 8px var(--green);
+    }
+
+    .nav-score {
+      font-size: 0.82rem;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      text-align: right;
+      min-width: 60px;
+    }
+
+    /* ─── Обёртка Canvas + Overlay ─── */
+    #canvas-wrap {
+      position: relative;
+      flex-shrink: 0;
+      margin-top: 8px;
+    }
+
+    canvas {
+      display: block;
+      /* Адаптивный размер: вписывается в ширину и не съедает место под D-pad */
+      width:  min(94vw, 48vh, 340px);
+      height: min(94vw, 48vh, 340px);
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      border: 1px solid rgba(0, 255, 65, 0.22);
+      touch-action: none;
+    }
+
+    /* ─── Экранный оверлей (старт / конец игры) ─── */
+    #overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: rgba(10, 10, 15, 0.88);
+      gap: 10px;
+    }
+
+    #overlay.hidden {
+      display: none;
+    }
+
+    #overlay-title {
+      font-size: 1.6rem;
+      letter-spacing: 0.25em;
+      text-shadow: 0 0 14px var(--green);
+    }
+
+    #overlay-sub {
+      font-size: 0.8rem;
+      color: var(--cyan);
+      letter-spacing: 0.08em;
+      text-align: center;
+      padding: 0 16px;
+    }
+
+    #start-btn {
+      margin-top: 10px;
+      background: transparent;
+      color: var(--green);
+      border: 1px solid var(--green);
+      padding: 12px 36px;
+      font-family: var(--font);
+      font-size: 0.92rem;
+      letter-spacing: 0.2em;
+      text-shadow: 0 0 8px var(--green);
+      box-shadow: 0 0 14px rgba(0, 255, 65, 0.28);
+      cursor: pointer;
+      transition: background 0.08s;
+      touch-action: manipulation;
+    }
+
+    #start-btn:active {
+      background: rgba(0, 255, 65, 0.2);
+    }
+
+    /* ─── D-pad крестовина ─── */
+    #dpad {
+      display: grid;
+      grid-template-areas:
+        ".    up   ."
+        "left mid  right"
+        ".    down .";
+      grid-template-columns: 1fr 1fr 1fr;
+      grid-template-rows:    1fr 1fr 1fr;
+      gap: 5px;
+      width:  min(94vw, 210px);
+      height: min(94vw, 210px);
+      margin-top: 10px;
+      flex-shrink: 0;
+    }
+
+    .dpad-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 255, 65, 0.06);
+      border: 1px solid rgba(0, 255, 65, 0.22);
+      border-radius: 4px;
+      color: var(--green);
+      font-size: 1.5rem;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      touch-action: none;
+      transition: background 0.05s;
+    }
+
+    .dpad-btn:active,
+    .dpad-btn.pressed {
+      background: rgba(0, 255, 65, 0.24);
+      border-color: var(--green);
+      box-shadow: 0 0 10px rgba(0, 255, 65, 0.35) inset;
+    }
+
+    [data-dir="up"]    { grid-area: up; }
+    [data-dir="left"]  { grid-area: left; }
+    [data-dir="right"] { grid-area: right; }
+    [data-dir="down"]  { grid-area: down; }
+
+    .dpad-mid {
+      grid-area: mid;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .dpad-mid::after {
+      content: '◈';
+      font-size: 1rem;
+      color: rgba(0, 255, 65, 0.18);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Навбар -->
+  <nav>
+    <a href="/">← МЕНЮ</a>
+    <span class="nav-title">SNAKE</span>
+    <span class="nav-score">SCORE<br><span id="score">0</span></span>
+  </nav>
+
+  <!-- Игровое поле -->
+  <div id="canvas-wrap">
+    <canvas id="game" width="300" height="300"></canvas>
+
+    <div id="overlay">
+      <h2 id="overlay-title">SNAKE</h2>
+      <p id="overlay-sub">СВАЙП ПО ЭКРАНУ ИЛИ D-PAD</p>
+      <button id="start-btn">▶&nbsp; СТАРТ</button>
+    </div>
+  </div>
+
+  <!-- D-pad -->
+  <div id="dpad" aria-label="Управление">
+    <button class="dpad-btn" data-dir="up"    aria-label="Вверх">▲</button>
+    <button class="dpad-btn" data-dir="left"  aria-label="Влево">◄</button>
+    <div    class="dpad-mid"></div>
+    <button class="dpad-btn" data-dir="right" aria-label="Вправо">►</button>
+    <button class="dpad-btn" data-dir="down"  aria-label="Вниз">▼</button>
+  </div>
+
+  <script>
+  // ──────────────────────────────────────────────────────────────────
+  //  Snake — игровая логика
+  //  CC0: straker (https://gist.github.com/straker/81b59eecf70da93af396f963596dfdc3)
+  // ──────────────────────────────────────────────────────────────────
+
+  const canvas = document.getElementById('game');
+  const ctx    = canvas.getContext('2d');
+
+  const CELL   = 15;                      // пикселей на ячейку
+  const COLS   = canvas.width  / CELL;    // 20 колонок
+  const ROWS   = canvas.height / CELL;    // 20 строк
+  const SPEED  = 140;                     // мс на шаг (скорость игры)
+
+  let snake, dir, nextDir, food, score;
+  let rafId = null;
+  let lastTs = null;
+  let elapsed = 0;
+  let gameRunning = false;
+
+  // ─── Инициализация / рестарт ──────────────────────────────────────
+  function startGame() {
+    snake      = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
+    dir        = { x: 1, y: 0 };
+    nextDir    = { x: 1, y: 0 };
+    score      = 0;
+    elapsed    = 0;
+    lastTs     = null;
+    gameRunning = true;
+
+    updateScore();
+    spawnFood();
+
+    document.getElementById('overlay').classList.add('hidden');
+
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  // ─── Случайная позиция еды (не на теле змейки) ───────────────────
+  function spawnFood() {
+    let pos;
+    do {
+      pos = {
+        x: Math.floor(Math.random() * COLS),
+        y: Math.floor(Math.random() * ROWS)
+      };
+    } while (snake.some(s => s.x === pos.x && s.y === pos.y));
+    food = pos;
+  }
+
+  // ─── Главный цикл (requestAnimationFrame) ────────────────────────
+  function loop(ts) {
+    rafId = requestAnimationFrame(loop);
+
+    // Нормализуем первый кадр
+    if (lastTs === null) {
+      lastTs = ts;
+      draw();
+      return;
+    }
+
+    elapsed += ts - lastTs;
+    lastTs = ts;
+
+    // Шаг логики только раз в SPEED мс
+    if (elapsed >= SPEED) {
+      elapsed -= SPEED;
+      update();
+    }
+
+    draw();
+  }
+
+  // ─── Логика одного шага ───────────────────────────────────────────
+  function update() {
+    // Применяем буферизованное направление
+    dir = { x: nextDir.x, y: nextDir.y };
+
+    const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+    // Столкновение со стеной
+    if (head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS) {
+      triggerGameOver();
+      return;
+    }
+    // Столкновение с телом змейки
+    if (snake.some(s => s.x === head.x && s.y === head.y)) {
+      triggerGameOver();
+      return;
+    }
+
+    snake.unshift(head);
+
+    // Съела еду?
+    if (head.x === food.x && head.y === food.y) {
+      score++;
+      updateScore();
+      spawnFood();
+      // Тело не укорачивается — змейка растёт
+    } else {
+      snake.pop();
+    }
+  }
+
+  // ─── Отрисовка кадра ─────────────────────────────────────────────
+  function draw() {
+    // Фон
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Тонкая сетка для атмосферы
+    ctx.strokeStyle = 'rgba(0, 255, 65, 0.04)';
+    ctx.lineWidth = 0.5;
+    for (let x = 0; x <= canvas.width; x += CELL) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, canvas.height);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= canvas.height; y += CELL) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(canvas.width, y);
+      ctx.stroke();
+    }
+
+    // Тело змейки (от яркого к тёмному)
+    const len = snake.length;
+    snake.forEach((seg, i) => {
+      if (i === 0) {
+        // Голова — ярко-зелёная с glow
+        ctx.shadowColor = '#00ff41';
+        ctx.shadowBlur  = 8;
+        ctx.fillStyle   = '#00ff41';
+      } else {
+        ctx.shadowBlur = 0;
+        // Плавный градиент от зелёного к тёмному
+        const t = i / len;
+        const g = Math.round(200 - t * 130);
+        ctx.fillStyle = `rgb(0, ${g}, ${Math.round(30 - t * 20)})`;
+      }
+      ctx.fillRect(
+        seg.x * CELL + 1,
+        seg.y * CELL + 1,
+        CELL - 2,
+        CELL - 2
+      );
+    });
+
+    ctx.shadowBlur = 0;
+
+    // Еда — красный кружок с glow
+    ctx.fillStyle   = '#ff0055';
+    ctx.shadowColor = '#ff0055';
+    ctx.shadowBlur  = 14;
+    ctx.beginPath();
+    ctx.arc(
+      food.x * CELL + CELL / 2,
+      food.y * CELL + CELL / 2,
+      CELL / 2 - 1.5,
+      0, Math.PI * 2
+    );
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  // ─── Конец игры ───────────────────────────────────────────────────
+  function triggerGameOver() {
+    gameRunning = false;
+    cancelAnimationFrame(rafId);
+    rafId = null;
+
+    // Последний кадр нарисован — показываем оверлей
+    draw();
+    showOverlay('GAME OVER', `СЧЁТ: ${score}`, '▶  ИГРАТЬ СНОВА');
+  }
+
+  // ─── Обновление счёта в навбаре ──────────────────────────────────
+  function updateScore() {
+    document.getElementById('score').textContent = score;
+  }
+
+  // ─── Показать стартовый / финальный оверлей ───────────────────────
+  function showOverlay(title, sub, btnText) {
+    document.getElementById('overlay-title').textContent = title;
+    document.getElementById('overlay-sub').textContent   = sub;
+    document.getElementById('start-btn').textContent     = btnText;
+    document.getElementById('overlay').classList.remove('hidden');
+  }
+
+  // ─── Сменить направление (без разворота на 180°) ─────────────────
+  function setDir(nx, ny) {
+    if (!gameRunning) return;
+    // Нельзя развернуться прямо навстречу себе
+    if (nx !== 0 && nx === -dir.x) return;
+    if (ny !== 0 && ny === -dir.y) return;
+    nextDir = { x: nx, y: ny };
+  }
+
+  // ─── Управление клавиатурой ───────────────────────────────────────
+  document.addEventListener('keydown', e => {
+    switch (e.key) {
+      case 'ArrowUp':    case 'w': case 'W': setDir( 0, -1); break;
+      case 'ArrowDown':  case 's': case 'S': setDir( 0,  1); break;
+      case 'ArrowLeft':  case 'a': case 'A': setDir(-1,  0); break;
+      case 'ArrowRight': case 'd': case 'D': setDir( 1,  0); break;
+      case ' ':
+      case 'Enter':
+        if (!gameRunning) startGame();
+        break;
+    }
+    // Блокируем прокрутку страницы стрелками и пробелом
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) {
+      e.preventDefault();
+    }
+  });
+
+  // ─── Управление свайпами по canvas ───────────────────────────────
+  const MIN_SWIPE = 28; // минимальная длина свайпа в CSS-пикселях
+  let touchX0 = 0, touchY0 = 0;
+
+  canvas.addEventListener('touchstart', e => {
+    touchX0 = e.touches[0].clientX;
+    touchY0 = e.touches[0].clientY;
+    e.preventDefault();
+  }, { passive: false });
+
+  canvas.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - touchX0;
+    const dy = e.changedTouches[0].clientY - touchY0;
+    const adx = Math.abs(dx);
+    const ady = Math.abs(dy);
+
+    if (adx < MIN_SWIPE && ady < MIN_SWIPE) return; // не свайп, а тап
+
+    if (adx > ady) {
+      setDir(dx > 0 ? 1 : -1, 0);       // горизонтальный свайп
+    } else {
+      setDir(0, dy > 0 ? 1 : -1);       // вертикальный свайп
+    }
+    e.preventDefault();
+  }, { passive: false });
+
+  // ─── Управление D-pad ─────────────────────────────────────────────
+  const DIR_MAP = {
+    up:    [ 0, -1],
+    down:  [ 0,  1],
+    left:  [-1,  0],
+    right: [ 1,  0]
+  };
+
+  document.querySelectorAll('.dpad-btn').forEach(btn => {
+    const [nx, ny] = DIR_MAP[btn.dataset.dir];
+
+    // pointerdown даёт мгновенный отклик (без задержки 300ms как у click)
+    btn.addEventListener('pointerdown', e => {
+      setDir(nx, ny);
+      btn.classList.add('pressed');
+      e.preventDefault();
+    });
+
+    btn.addEventListener('pointerup',     () => btn.classList.remove('pressed'));
+    btn.addEventListener('pointercancel', () => btn.classList.remove('pressed'));
+    btn.addEventListener('pointerleave',  () => btn.classList.remove('pressed'));
+  });
+
+  // ─── Кнопка СТАРТ / ИГРАТЬ СНОВА ─────────────────────────────────
+  document.getElementById('start-btn').addEventListener('click', startGame);
+
+  // ─── Начальный экран ──────────────────────────────────────────────
+  // Нарисовать пустое поле сразу, чтобы не было чёрного экрана
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  showOverlay('SNAKE', 'СВАЙП ПО ЭКРАНУ ИЛИ D-PAD', '▶  СТАРТ');
+  </script>
+</body>
+</html>

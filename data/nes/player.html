@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<!--
+  NES Player — ESPlay
+  Использует jsnes (MIT): https://github.com/bfirsh/jsnes
+  Homebrew ROM'ы: только CC0/MIT лицензии (без коммерческих игр Nintendo)
+  Статус: в разработке — требует jsnes.min.js и .nes файл в roms/
+-->
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>NES — ESPlay</title>
+  <style>
+    :root { --bg: #0a0a0f; --green: #00ff41; --cyan: #00e5ff; --font: 'Courier New', Courier, monospace; }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg); color: var(--green); font-family: var(--font);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-height: 100dvh; gap: 20px; padding: 20px; text-align: center;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body::after {
+      content: ''; position: fixed; inset: 0;
+      background: repeating-linear-gradient(to bottom, transparent 0px, transparent 3px, rgba(0,0,0,0.07) 3px, rgba(0,0,0,0.07) 4px);
+      pointer-events: none; z-index: 9999;
+    }
+    .icon { font-size: 3.5rem; }
+    h1 { font-size: 1.8rem; letter-spacing: 0.25em; text-shadow: 0 0 12px var(--cyan); color: var(--cyan); }
+    .info {
+      font-size: 0.75rem; letter-spacing: 0.1em; line-height: 1.8;
+      color: rgba(0,229,255,0.7); max-width: 320px;
+    }
+    .info code { color: var(--green); }
+    a {
+      color: var(--cyan); text-decoration: none; padding: 10px 24px;
+      border: 1px solid rgba(0,229,255,0.4); font-size: 0.82rem; letter-spacing: 0.1em;
+    }
+    a:active { background: rgba(0,229,255,0.1); }
+  </style>
+</head>
+<body>
+  <span class="icon">🎮</span>
+  <h1>NES PLAYER</h1>
+  <p class="info">
+    Для работы необходимо:<br>
+    <code>nes/jsnes.min.js</code><br>
+    <code>nes/roms/*.nes</code> (только homebrew CC0/MIT)<br><br>
+    jsnes (MIT): github.com/bfirsh/jsnes<br>
+    Homebrew ROM'ы: itch.io, nesdev.org
+  </p>
+  <a href="/">← МЕНЮ</a>
+</body>
+</html>
