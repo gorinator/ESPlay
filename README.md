@@ -33,7 +33,7 @@ Snake · Tetris · Breakout · Frogger · Sokoban · NES homebrew
 
 Плата: **ESP32-C3** (4 MB Flash)
 
-[**Скачать esplay_merged.bin**](dist/esplay_merged.bin)
+[**Скачать esplay_merged.bin**](dist/)
 
 ```bash
 esptool --chip esp32c3 write_flash 0x0 esplay_merged.bin
