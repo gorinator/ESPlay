@@ -45,7 +45,8 @@
 #include <WiFi.h>
 #include <DNSServer.h>
 #include <WebServer.h>
-#include <LittleFS.h>
+#include <SPIFFS.h>
+#define LittleFS SPIFFS
 
 // ═══════════════════════════════════════════════════════════
 //   НАСТРОЙКИ — меняй здесь, не трогай код ниже

@@ -1,61 +1,70 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Перейти в корень проекта (папку, где лежит этот скрипт)
 cd "$(dirname "$0")"
 
 echo
-echo " [ESPlay] Сборка esplay_merged.bin"
+echo " [ESPlay] Build esplay_merged.bin"
 echo " ====================================="
 echo
 
-# ═══════════════════════════════════════════════════════════════════
-#   КОНФИГУРАЦИЯ
-#   Синхронизировано с firmware/esplay/partitions.csv
-#     spiffs: offset=0x290000, size=0x170000 (1507328 байт)
-# ═══════════════════════════════════════════════════════════════════
-LITTLEFS_ADDR=0x290000
-LITTLEFS_SIZE=1507328
+# ===================================================================
+#  CONFIG  -  keep in sync with firmware/esplay/partitions.csv
+#    spiffs partition: offset=0x290000, size=0x170000 (1507328 bytes)
+#  Uses SPIFFS (not LittleFS) - avoids name_max incompatibility in
+#  joltwallet esp_littlefs (CONFIG_LITTLEFS_OBJ_NAME_LEN=64 vs
+#  mklittlefs LFS_NAME_MAX=255 causes mount failure on core 3.x)
+# ===================================================================
+SPIFFS_ADDR=0x290000
+SPIFFS_SIZE=1507328
+SPIFFS_BLOCK=4096
+SPIFFS_PAGE=256
 
-# Параметры LittleFS для ESP32 (стандарт: block=4096, page=256)
-LFS_BLOCK=4096
-LFS_PAGE=256
-
-# FQBN платы: ESP32-C3 Dev Module, USB CDC On Boot=Enabled, Flash=4MB
-# Для просмотра всех опций: arduino-cli board details --fqbn esp32:esp32:esp32c3
 FQBN="esp32:esp32:esp32c3:CDCOnBoot=cdc,FlashSize=4M"
 
-# Пути
 SKETCH_DIR="firmware/esplay"
 DATA_DIR="data"
 BUILD_TEMP=".build_temp"
 DIST_DIR="dist"
 
-# ═══════════════════════════════════════════════════════════════════
-#   ПРОВЕРКА ИНСТРУМЕНТОВ
-# ═══════════════════════════════════════════════════════════════════
-echo "[Проверка инструментов]"
+# ===================================================================
+#  TOOL CHECK
+# ===================================================================
+echo "[Checking tools]"
 MISSING=0
 
 if ! command -v arduino-cli &>/dev/null; then
-    echo "  [!] arduino-cli не найден"
-    echo "      Установи: https://arduino.github.io/arduino-cli/installation/"
-    echo "      Затем:    arduino-cli core install esp32:esp32"
+    echo "  [MISSING] arduino-cli"
+    echo "            Install: https://arduino.github.io/arduino-cli/installation/"
+    echo "            Then:    arduino-cli core install esp32:esp32"
     MISSING=1
 else
     echo "  [OK] arduino-cli"
 fi
 
-if ! command -v mklittlefs &>/dev/null; then
-    echo "  [!] mklittlefs не найден"
-    echo "      Скачай: https://github.com/earlephilhower/mklittlefs/releases"
-    echo "      Добавь в PATH или положи рядом со скриптом"
+# mkspiffs is bundled with the Arduino ESP32 core
+MKSPIFFS=""
+MKSPIFFS_CANDIDATES=(
+    "$HOME/.arduino15/packages/esp32/tools/mkspiffs/0.2.3/mkspiffs"
+    "$HOME/Library/Arduino15/packages/esp32/tools/mkspiffs/0.2.3/mkspiffs"
+    "/root/.arduino15/packages/esp32/tools/mkspiffs/0.2.3/mkspiffs"
+)
+if command -v mkspiffs &>/dev/null; then
+    MKSPIFFS="mkspiffs"
+else
+    for c in "${MKSPIFFS_CANDIDATES[@]}"; do
+        if [[ -x "$c" ]]; then MKSPIFFS="$c"; break; fi
+    done
+fi
+if [[ -z "$MKSPIFFS" ]]; then
+    echo "  [MISSING] mkspiffs"
+    echo "            Run: arduino-cli core install esp32:esp32"
+    echo "            mkspiffs is bundled with the ESP32 core."
     MISSING=1
 else
-    echo "  [OK] mklittlefs"
+    echo "  [OK] mkspiffs  via $MKSPIFFS"
 fi
 
-# Ищем esptool в порядке приоритета
 ESPTOOL=""
 if command -v esptool &>/dev/null; then
     ESPTOOL="esptool"
@@ -65,24 +74,24 @@ elif command -v esptool.py &>/dev/null; then
     echo "  [OK] esptool.py"
 elif python3 -m esptool version &>/dev/null 2>&1; then
     ESPTOOL="python3 -m esptool"
-    echo "  [OK] esptool (через python3 -m esptool)"
+    echo "  [OK] esptool (via python3 -m esptool)"
 else
-    echo "  [!] esptool не найден"
-    echo "      Установи: pip install esptool"
+    echo "  [MISSING] esptool"
+    echo "            Install: pip install esptool"
     MISSING=1
 fi
 
 if [[ $MISSING -ne 0 ]]; then
     echo
-    echo " [ERR] Установи недостающие инструменты и запусти скрипт снова."
+    echo " [ERROR] Install missing tools and run again."
     exit 1
 fi
 echo
 
-# ═══════════════════════════════════════════════════════════════════
-#   ШАГ 1/4 — Сборка прошивки (arduino-cli)
-# ═══════════════════════════════════════════════════════════════════
-echo "[1/4] Компиляция прошивки..."
+# ===================================================================
+#  STEP 1/3 - Compile firmware (arduino-cli)
+# ===================================================================
+echo "[1/3] Compiling firmware..."
 
 rm -rf "$BUILD_TEMP"
 mkdir -p "$BUILD_TEMP"
@@ -93,71 +102,65 @@ arduino-cli compile \
     "$SKETCH_DIR"
 
 [[ -f "$BUILD_TEMP/esplay.ino.bin" ]] || {
-    echo "[ERR] Файл прошивки не найден: $BUILD_TEMP/esplay.ino.bin"
+    echo "[ERROR] Firmware binary not found: $BUILD_TEMP/esplay.ino.bin"
     exit 1
 }
-echo "[OK] Прошивка скомпилирована."
+echo "[OK] Firmware compiled."
 echo
 
-# ═══════════════════════════════════════════════════════════════════
-#   ШАГ 2/4 — Образ LittleFS (mklittlefs)
-# ═══════════════════════════════════════════════════════════════════
-echo "[2/4] Упаковка LittleFS из $DATA_DIR/..."
+# ===================================================================
+#  STEP 2/3 - SPIFFS image (mkspiffs, bundled with ESP32 core)
+# ===================================================================
+echo "[2/3] Packing SPIFFS from $DATA_DIR/..."
 
 [[ -d "$DATA_DIR" ]] || {
-    echo "[ERR] Папка data/ не найдена в корне проекта!"
+    echo "[ERROR] data/ folder not found in project root!"
     exit 1
 }
 
-mklittlefs \
+"$MKSPIFFS" \
     -c "$DATA_DIR" \
-    -b $LFS_BLOCK \
-    -p $LFS_PAGE \
-    -s $LITTLEFS_SIZE \
-    "$BUILD_TEMP/littlefs.bin"
+    -b $SPIFFS_BLOCK \
+    -p $SPIFFS_PAGE \
+    -s $SPIFFS_SIZE \
+    "$BUILD_TEMP/spiffs.bin"
 
-echo "[OK] LittleFS образ создан ($LITTLEFS_SIZE байт)."
+echo "[OK] SPIFFS image created ($SPIFFS_SIZE bytes)."
 echo
 
-# ═══════════════════════════════════════════════════════════════════
-#   ШАГ 3/4 — Слияние в единый образ (esptool merge_bin)
-# ═══════════════════════════════════════════════════════════════════
-echo "[3/4] Слияние в esplay_merged.bin..."
+# ===================================================================
+#  STEP 3/3 - Merge into single image (esptool merge_bin)
+# ===================================================================
+echo "[3/3] Merging into esplay_merged.bin..."
 
 mkdir -p "$DIST_DIR"
 
-# Bootloader ESP32-C3 — адрес 0x0 (не 0x1000, как у ESP32 classic!)
-# LittleFS — адрес $LITTLEFS_ADDR (из partitions.csv, раздел spiffs)
-# Итоговый образ заливается на 0x0 — всё уже на нужных смещениях
+# Bootloader for ESP32-C3 is at 0x0 (NOT 0x1000 like classic ESP32!)
+# SPIFFS offset must match partitions.csv (spiffs row)
 $ESPTOOL --chip esp32c3 merge_bin \
     -o "$DIST_DIR/esplay_merged.bin" \
     --flash_mode dio \
     --flash_freq 80m \
     --flash_size 4MB \
-    0x0             "$BUILD_TEMP/esplay.ino.bootloader.bin" \
-    0x8000          "$BUILD_TEMP/esplay.ino.partitions.bin" \
-    0x10000         "$BUILD_TEMP/esplay.ino.bin" \
-    $LITTLEFS_ADDR  "$BUILD_TEMP/littlefs.bin"
+    0x0            "$BUILD_TEMP/esplay.ino.bootloader.bin" \
+    0x8000         "$BUILD_TEMP/esplay.ino.partitions.bin" \
+    0x10000        "$BUILD_TEMP/esplay.ino.bin" \
+    $SPIFFS_ADDR   "$BUILD_TEMP/spiffs.bin"
 
-echo "[OK] Слияние завершено."
+echo "[OK] Merge complete."
 echo
 
-# ═══════════════════════════════════════════════════════════════════
-#   ШАГ 4/4 — Готово
-# ═══════════════════════════════════════════════════════════════════
 SIZE=$(wc -c < "$DIST_DIR/esplay_merged.bin")
-
 echo " ===================================================="
-echo "  Готово!"
-echo "  Файл: $DIST_DIR/esplay_merged.bin"
-echo "  Размер: $SIZE байт"
+echo "  DONE!"
+echo "  Output: $DIST_DIR/esplay_merged.bin"
+echo "  Size:   $SIZE bytes"
 echo " ===================================================="
 echo
-echo "  Прошивка через ESPFlash GUI:"
-echo "    Перетащи $DIST_DIR/esplay_merged.bin в окно приложения"
-echo "    и нажми FLASH"
+echo "  Flash via ESPFlash GUI:"
+echo "    Drag $DIST_DIR/esplay_merged.bin into the app and press FLASH"
 echo
-echo "  Прошивка через esptool (адрес 0x0 — обязательно!):"
+echo "  Flash via esptool (write to 0x0 - required!):"
 echo "    $ESPTOOL --chip esp32c3 write_flash 0x0 $DIST_DIR/esplay_merged.bin"
 echo " ===================================================="
 echo
