@@ -35,6 +35,10 @@ Snake · Tetris · Breakout · Frogger · Sokoban · NES homebrew
 
 [**Скачать esplay_merged.bin**](dist/)
 
+**Вариант 1 — [ESPFlash GUI](https://gitverse.ru/gorinator/espflash-gui)** (графический флешер):
+перетащи `esplay_merged.bin` в окно и нажми FLASH.
+
+**Вариант 2 — esptool:**
 ```bash
 esptool --chip esp32c3 write_flash 0x0 esplay_merged.bin
 ```
