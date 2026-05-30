@@ -4,8 +4,8 @@
   Игровая логика по мотивам: straker
   https://gist.github.com/straker/82a4368849cbd441b05bd6a044f2b2d3
   Лицензия оригинала: CC0 1.0 Universal (Public Domain Dedication)
+  Добавлено для ESPlay: тачскрин (свайпы + D-pad), стартовый экран, мобильный UI
   Лицензия изменений: MIT
-  Статус: в разработке
 -->
 <html lang="ru">
 <head>
@@ -16,32 +16,369 @@
   <style>
     :root { --bg: #0a0a0f; --green: #00ff41; --cyan: #00e5ff; --font: 'Courier New', Courier, monospace; }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
     body {
       background: var(--bg); color: var(--green); font-family: var(--font);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      min-height: 100dvh; gap: 20px; -webkit-tap-highlight-color: transparent;
+      display: flex; flex-direction: column; align-items: center;
+      -webkit-tap-highlight-color: transparent; user-select: none;
     }
     body::after {
-      content: ''; position: fixed; inset: 0;
+      content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
       background: repeating-linear-gradient(to bottom, transparent 0px, transparent 3px, rgba(0,0,0,0.07) 3px, rgba(0,0,0,0.07) 4px);
-      pointer-events: none; z-index: 9999;
     }
-    .icon { font-size: 3.5rem; }
-    h1 { font-size: 2rem; letter-spacing: 0.3em; text-shadow: 0 0 12px var(--green); }
-    .status { color: var(--cyan); font-size: 0.8rem; letter-spacing: 0.15em; }
-    .dots { animation: dots 1.5s steps(4, end) infinite; }
-    @keyframes dots { 0%,100%{content:'.'} 33%{content:'..'} 66%{content:'...'} }
-    a {
-      color: var(--cyan); text-decoration: none; padding: 10px 24px;
-      border: 1px solid rgba(0,229,255,0.4); font-size: 0.82rem; letter-spacing: 0.1em;
+    nav {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; border-bottom: 1px solid rgba(0,255,65,0.18); flex-shrink: 0;
     }
-    a:active { background: rgba(0,229,255,0.1); }
+    nav a { color: var(--cyan); text-decoration: none; font-size: 0.82rem; letter-spacing: 0.05em; padding: 4px 8px; border: 1px solid rgba(0,229,255,0.3); }
+    nav a:active { background: rgba(0,229,255,0.1); }
+    .nav-title { font-size: 1rem; font-weight: bold; letter-spacing: 0.25em; text-shadow: 0 0 8px var(--green); }
+    .nav-score { font-size: 0.75rem; letter-spacing: 0.06em; color: var(--cyan); text-align: right; min-width: 60px; }
+
+    #canvas-wrap { position: relative; flex-shrink: 0; margin-top: 6px; }
+    canvas {
+      display: block;
+      width: min(94vw, 50vh, 390px);
+      height: auto;
+      image-rendering: pixelated; image-rendering: crisp-edges;
+      border: 1px solid rgba(0,255,65,0.22); touch-action: none;
+    }
+    #overlay {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background: rgba(10,10,15,0.88); gap: 8px;
+    }
+    #overlay.hidden { display: none; }
+    #overlay-title { font-size: 1.6rem; letter-spacing: 0.25em; text-shadow: 0 0 14px var(--green); }
+    #overlay-sub { font-size: 0.78rem; color: var(--cyan); letter-spacing: 0.06em; text-align: center; padding: 0 12px; }
+    #start-btn {
+      margin-top: 10px; background: transparent; color: var(--green);
+      border: 1px solid var(--green); padding: 10px 32px; font-family: var(--font);
+      font-size: 0.9rem; letter-spacing: 0.18em; text-shadow: 0 0 8px var(--green);
+      box-shadow: 0 0 14px rgba(0,255,65,0.28); cursor: pointer; touch-action: manipulation;
+    }
+    #start-btn:active { background: rgba(0,255,65,0.2); }
+
+    #dpad {
+      display: grid;
+      grid-template-areas: ". up ." "left mid right" ". down .";
+      grid-template-columns: 1fr 1fr 1fr;
+      grid-template-rows: 1fr 1fr 1fr;
+      gap: 5px; margin-top: 8px; flex-shrink: 0;
+      width: min(94vw, 190px); height: min(94vw, 190px);
+    }
+    .dpad-btn {
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(0,255,65,0.06); border: 1px solid rgba(0,255,65,0.22);
+      border-radius: 4px; color: var(--green); font-size: 1.4rem;
+      cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent;
+    }
+    .dpad-btn:active, .dpad-btn.pressed {
+      background: rgba(0,255,65,0.24); border-color: var(--green);
+      box-shadow: 0 0 10px rgba(0,255,65,0.35) inset;
+    }
+    [data-dir="up"]    { grid-area: up; }
+    [data-dir="left"]  { grid-area: left; }
+    [data-dir="right"] { grid-area: right; }
+    [data-dir="down"]  { grid-area: down; }
+    .dpad-mid { grid-area: mid; display: flex; align-items: center; justify-content: center; }
+    .dpad-mid::after { content: '◈'; font-size: 0.9rem; color: rgba(0,255,65,0.18); }
   </style>
 </head>
 <body>
-  <span class="icon">🐸</span>
-  <h1>FROGGER</h1>
-  <p class="status">СКОРО<span class="dots"></span></p>
-  <a href="/">← МЕНЮ</a>
+  <nav>
+    <a href="/">← МЕНЮ</a>
+    <span class="nav-title">FROGGER</span>
+    <span class="nav-score">ЛЯГУШКИ<br><span id="score">0</span></span>
+  </nav>
+
+  <div id="canvas-wrap">
+    <canvas id="game" width="416" height="480"></canvas>
+    <div id="overlay">
+      <h2 id="overlay-title">FROGGER</h2>
+      <p id="overlay-sub">СВАЙП ИЛИ D-PAD</p>
+      <button id="start-btn">▶&nbsp; СТАРТ</button>
+    </div>
+  </div>
+
+  <div id="dpad" aria-label="Управление">
+    <button class="dpad-btn" data-dir="up"    aria-label="Вверх">▲</button>
+    <button class="dpad-btn" data-dir="left"  aria-label="Влево">◄</button>
+    <div    class="dpad-mid"></div>
+    <button class="dpad-btn" data-dir="right" aria-label="Вправо">►</button>
+    <button class="dpad-btn" data-dir="down"  aria-label="Вниз">▼</button>
+  </div>
+
+  <script>
+  // ──────────────────────────────────────────────────────────────────
+  //  Frogger — по мотивам straker (CC0)
+  //  Масштаб: grid=32 (оригинал grid=48, canvas 624×720)
+  // ──────────────────────────────────────────────────────────────────
+  const canvas = document.getElementById('game');
+  const ctx    = canvas.getContext('2d');
+  const grid    = 32;
+  const gridGap = 7;
+
+  function Sprite(props) { Object.assign(this, props); }
+  Sprite.prototype.render = function() {
+    ctx.fillStyle = this.color;
+    if (this.shape === 'rect') {
+      ctx.fillRect(this.x, this.y + gridGap / 2, this.size, grid - gridGap);
+    } else {
+      ctx.beginPath();
+      ctx.arc(this.x + this.size / 2, this.y + this.size / 2,
+              this.size / 2 - gridGap / 2, 0, 2 * Math.PI);
+      ctx.fill();
+    }
+  };
+
+  // Старт лягушки
+  const START_X = grid * 6;
+  const START_Y = grid * 13;
+
+  let frogger, scoredFroggers, rows, gameRunning, rAF, savedFrogs;
+
+  const patterns = [
+    null,
+    { spacing: [2],         color: '#88cc44', size: grid * 4, shape: 'rect',   speed:  0.5  },
+    { spacing: [0,2,0,2,0,2,0,4], color: '#de0004', size: grid,     shape: 'circle', speed: -0.67 },
+    { spacing: [2],         color: '#77bb33', size: grid * 7, shape: 'rect',   speed:  1.0  },
+    { spacing: [3],         color: '#99cc55', size: grid * 3, shape: 'rect',   speed:  0.33 },
+    { spacing: [0,0,1],     color: '#de0004', size: grid,     shape: 'circle', speed: -0.67 },
+    null,
+    { spacing: [3,8],       color: '#c55843', size: grid * 2, shape: 'rect',   speed: -0.67 },
+    { spacing: [14],        color: '#c55843', size: grid,     shape: 'rect',   speed:  0.5  },
+    { spacing: [3,3,7],     color: '#c55843', size: grid,     shape: 'rect',   speed: -0.5  },
+    { spacing: [3,3,7],     color: '#e05030', size: grid,     shape: 'rect',   speed:  0.33 },
+    { spacing: [4],         color: '#c55843', size: grid,     shape: 'rect',   speed: -0.33 },
+    null
+  ];
+
+  function buildRows() {
+    const r = [];
+    for (let i = 0; i < patterns.length; i++) {
+      r[i] = [];
+      const pattern = patterns[i];
+      if (!pattern) continue;
+      let x = 0, index = 0;
+      const totalW = pattern.spacing.reduce((a, s) => a + s, 0) * grid + pattern.spacing.length * pattern.size;
+      let endX = 0;
+      while (endX < canvas.width + totalW) endX += totalW;
+      while (x < endX) {
+        r[i].push(new Sprite({ x, y: grid * (i + 1), index, ...pattern }));
+        x += pattern.size + pattern.spacing[index] * grid;
+        index = (index + 1) % pattern.spacing.length;
+      }
+    }
+    return r;
+  }
+
+  function resetFrog() {
+    frogger = new Sprite({ x: START_X, y: START_Y, color: '#66ee44', size: grid, shape: 'circle' });
+  }
+
+  function startGame() {
+    rows = buildRows();
+    scoredFroggers = [];
+    savedFrogs = 0;
+    resetFrog();
+    gameRunning = true;
+    document.getElementById('score').textContent = '0';
+    document.getElementById('overlay').classList.add('hidden');
+    if (rAF) cancelAnimationFrame(rAF);
+    rAF = requestAnimationFrame(loop);
+  }
+
+  function moveFrog(dx, dy) {
+    if (!gameRunning) return;
+    frogger.x += dx;
+    frogger.y += dy;
+    frogger.x = Math.min(Math.max(0, frogger.x), canvas.width - grid);
+    frogger.y = Math.min(Math.max(grid, frogger.y), canvas.height - grid * 2);
+  }
+
+  function loop() {
+    rAF = requestAnimationFrame(loop);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Фон
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Река (верхняя половина — тёмно-синяя)
+    ctx.fillStyle = '#000830';
+    ctx.fillRect(0, grid, canvas.width, grid * 5);
+
+    // Лилии (зоны назначения)
+    ctx.fillStyle = '#1a4010';
+    ctx.fillRect(0, grid, canvas.width, grid);
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = '#00ff41';
+      ctx.shadowColor = '#00ff41'; ctx.shadowBlur = 6;
+      ctx.fillRect(grid + grid * 3 * i, grid, grid * 2, grid);
+    }
+    ctx.shadowBlur = 0;
+
+    // Медиана (разделитель)
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(0, 7 * grid, canvas.width, grid);
+
+    // Нижняя зона старта
+    ctx.fillStyle = '#0f2010';
+    ctx.fillRect(0, canvas.height - grid * 2, canvas.width, grid);
+
+    // Дорога
+    ctx.fillStyle = '#111118';
+    ctx.fillRect(0, 8 * grid, canvas.width, 5 * grid);
+
+    // Полосы разметки
+    ctx.strokeStyle = 'rgba(255,255,0,0.12)'; ctx.lineWidth = 1; ctx.setLineDash([8, 8]);
+    for (let row = 8; row < 12; row++) {
+      const y = row * grid + grid / 2;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Спрайты (машины / брёвна)
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
+      for (let i = 0; i < row.length; i++) {
+        const sprite = row[i];
+        sprite.x += sprite.speed;
+
+        if (sprite.speed < 0 && sprite.x < 0 - sprite.size) {
+          let rightmost = sprite;
+          for (const s of row) { if (s.x > rightmost.x) rightmost = s; }
+          const sp = patterns[r].spacing;
+          sprite.x = rightmost.x + rightmost.size + sp[rightmost.index] * grid;
+          sprite.index = (rightmost.index + 1) % sp.length;
+        }
+        if (sprite.speed > 0 && sprite.x > canvas.width) {
+          let leftmost = sprite;
+          for (const s of row) { if (s.x < leftmost.x) leftmost = s; }
+          let idx = leftmost.index - 1;
+          idx = idx >= 0 ? idx : patterns[r].spacing.length - 1;
+          sprite.x = leftmost.x - patterns[r].spacing[idx] * grid - sprite.size;
+          sprite.index = idx;
+        }
+        sprite.render();
+      }
+    }
+
+    // Сохранённые лягушки
+    scoredFroggers.forEach(f => f.render());
+
+    // Текущая лягушка
+    frogger.x += frogger.speed || 0;
+    ctx.shadowColor = '#66ee44'; ctx.shadowBlur = 8;
+    frogger.render();
+    ctx.shadowBlur = 0;
+
+    // Коллизия
+    const frogRow = (frogger.y / grid - 1) | 0;
+    let onPlatform = false;
+
+    if (frogRow >= 0 && frogRow < rows.length) {
+      for (const sprite of rows[frogRow]) {
+        if (frogger.x < sprite.x + sprite.size - gridGap &&
+            frogger.x + grid - gridGap > sprite.x &&
+            frogger.y < sprite.y + grid &&
+            frogger.y + grid > sprite.y) {
+          onPlatform = true;
+          if (frogRow >= patterns.length / 2) {
+            // Дорога — гибель от машины
+            resetFrog();
+          } else {
+            // Река — едем на платформе
+            frogger.speed = sprite.speed;
+          }
+          break;
+        }
+      }
+    }
+
+    if (!onPlatform) {
+      frogger.speed = 0;
+      const col = ((frogger.x + grid / 2) / grid) | 0;
+
+      if (frogRow === 0) {
+        // Достиг зоны назначения
+        if (col % 3 === 0 && !scoredFroggers.find(f => f.x === col * grid)) {
+          scoredFroggers.push(new Sprite({ ...frogger, x: col * grid, y: frogger.y }));
+          savedFrogs++;
+          document.getElementById('score').textContent = savedFrogs;
+          resetFrog();
+          if (savedFrogs >= 4) {
+            endGame(true);
+            return;
+          }
+        } else {
+          // Промахнулся — упал в воду
+          resetFrog();
+        }
+      } else if (frogRow > 0 && frogRow < Math.floor(patterns.length / 2)) {
+        // В реке без платформы — тонет
+        resetFrog();
+      }
+    }
+  }
+
+  function endGame(win) {
+    gameRunning = false;
+    cancelAnimationFrame(rAF); rAF = null;
+    document.getElementById('overlay-title').textContent = win ? 'ПОБЕДА!' : 'GAME OVER';
+    document.getElementById('overlay-sub').textContent   = win ? 'ВСЕ ЛЯГУШКИ СПАСЕНЫ!' : `СЧЁТ: ${savedFrogs}`;
+    document.getElementById('start-btn').textContent     = '▶  ИГРАТЬ СНОВА';
+    document.getElementById('overlay').classList.remove('hidden');
+  }
+
+  // ── Клавиатура ────────────────────────────────────────────────────
+  document.addEventListener('keydown', e => {
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+    if (e.key === ' ' || e.key === 'Enter') { if (!gameRunning) startGame(); return; }
+    if (!gameRunning) return;
+    switch (e.key) {
+      case 'ArrowUp':    moveFrog(0, -grid); break;
+      case 'ArrowDown':  moveFrog(0,  grid); break;
+      case 'ArrowLeft':  moveFrog(-grid, 0); break;
+      case 'ArrowRight': moveFrog( grid, 0); break;
+    }
+  });
+
+  // ── D-pad ─────────────────────────────────────────────────────────
+  const DDIR = { up: [0, -grid], down: [0, grid], left: [-grid, 0], right: [grid, 0] };
+  document.querySelectorAll('.dpad-btn').forEach(btn => {
+    const [dx, dy] = DDIR[btn.dataset.dir];
+    btn.addEventListener('pointerdown', e => {
+      moveFrog(dx, dy);
+      btn.classList.add('pressed');
+      e.preventDefault();
+    });
+    btn.addEventListener('pointerup',     () => btn.classList.remove('pressed'));
+    btn.addEventListener('pointercancel', () => btn.classList.remove('pressed'));
+    btn.addEventListener('pointerleave',  () => btn.classList.remove('pressed'));
+  });
+
+  // ── Свайпы по canvas ──────────────────────────────────────────────
+  const MIN_SWIPE = 24;
+  let tx0, ty0;
+  canvas.addEventListener('touchstart', e => { tx0 = e.touches[0].clientX; ty0 = e.touches[0].clientY; e.preventDefault(); }, { passive: false });
+  canvas.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - tx0;
+    const dy = e.changedTouches[0].clientY - ty0;
+    if (Math.abs(dx) < MIN_SWIPE && Math.abs(dy) < MIN_SWIPE) {
+      if (!gameRunning) startGame();
+      return;
+    }
+    if (Math.abs(dx) > Math.abs(dy)) moveFrog(dx > 0 ? grid : -grid, 0);
+    else                              moveFrog(0, dy > 0 ? grid : -grid);
+    e.preventDefault();
+  }, { passive: false });
+
+  document.getElementById('start-btn').addEventListener('click', startGame);
+
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  </script>
 </body>
 </html>

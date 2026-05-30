@@ -1,9 +1,8 @@
 <!DOCTYPE html>
 <!--
   NES Player — ESPlay
-  Использует jsnes (MIT): https://github.com/bfirsh/jsnes
-  Homebrew ROM'ы: только CC0/MIT лицензии (без коммерческих игр Nintendo)
-  Статус: в разработке — требует jsnes.min.js и .nes файл в roms/
+  Движок: jsnes (MIT) — https://github.com/bfirsh/jsnes
+  Homebrew ROM: openNES-Pong (zlib) — https://github.com/sebastiandine/openNES-Pong
 -->
 <html lang="ru">
 <head>
@@ -12,43 +11,382 @@
   <meta name="theme-color" content="#0a0a0f">
   <title>NES — ESPlay</title>
   <style>
-    :root { --bg: #0a0a0f; --green: #00ff41; --cyan: #00e5ff; --font: 'Courier New', Courier, monospace; }
+    :root { --bg: #0a0a0f; --green: #00ff41; --cyan: #00e5ff; --red: #ff0055; --font: 'Courier New', Courier, monospace; }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
     body {
       background: var(--bg); color: var(--green); font-family: var(--font);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      min-height: 100dvh; gap: 20px; padding: 20px; text-align: center;
-      -webkit-tap-highlight-color: transparent;
+      display: flex; flex-direction: column; align-items: center;
+      -webkit-tap-highlight-color: transparent; user-select: none;
     }
     body::after {
-      content: ''; position: fixed; inset: 0;
+      content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
       background: repeating-linear-gradient(to bottom, transparent 0px, transparent 3px, rgba(0,0,0,0.07) 3px, rgba(0,0,0,0.07) 4px);
-      pointer-events: none; z-index: 9999;
     }
-    .icon { font-size: 3.5rem; }
-    h1 { font-size: 1.8rem; letter-spacing: 0.25em; text-shadow: 0 0 12px var(--cyan); color: var(--cyan); }
-    .info {
-      font-size: 0.75rem; letter-spacing: 0.1em; line-height: 1.8;
-      color: rgba(0,229,255,0.7); max-width: 320px;
+
+    nav {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 14px; border-bottom: 1px solid rgba(0,229,255,0.2); flex-shrink: 0;
     }
-    .info code { color: var(--green); }
-    a {
-      color: var(--cyan); text-decoration: none; padding: 10px 24px;
-      border: 1px solid rgba(0,229,255,0.4); font-size: 0.82rem; letter-spacing: 0.1em;
+    nav a { color: var(--cyan); text-decoration: none; font-size: 0.8rem; letter-spacing: 0.05em; padding: 4px 8px; border: 1px solid rgba(0,229,255,0.3); }
+    nav a:active { background: rgba(0,229,255,0.1); }
+    .nav-title { font-size: 0.95rem; font-weight: bold; letter-spacing: 0.22em; color: var(--cyan); text-shadow: 0 0 8px var(--cyan); }
+    #mute-btn {
+      background: transparent; color: var(--cyan); border: 1px solid rgba(0,229,255,0.35);
+      font-family: var(--font); font-size: 0.7rem; letter-spacing: 0.05em;
+      padding: 4px 8px; cursor: pointer; touch-action: manipulation;
     }
-    a:active { background: rgba(0,229,255,0.1); }
+    #mute-btn:active { background: rgba(0,229,255,0.1); }
+
+    /* ROM список */
+    #rom-select {
+      display: flex; flex-direction: column; align-items: center;
+      padding: 16px 14px; gap: 10px; flex-shrink: 0;
+    }
+    #rom-select.hidden { display: none; }
+    .rom-label { font-size: 0.7rem; letter-spacing: 0.2em; color: rgba(0,229,255,0.5); text-transform: uppercase; }
+    .rom-btn {
+      width: 100%; max-width: 320px; background: rgba(0,229,255,0.06);
+      border: 1px solid rgba(0,229,255,0.3); color: var(--cyan); font-family: var(--font);
+      font-size: 0.85rem; letter-spacing: 0.1em; padding: 12px 16px;
+      cursor: pointer; text-align: left; touch-action: manipulation;
+    }
+    .rom-btn:active { background: rgba(0,229,255,0.15); }
+
+    /* Canvas NES */
+    #canvas-wrap { position: relative; flex-shrink: 0; margin-top: 6px; }
+    canvas#nes {
+      display: block;
+      width: min(94vw, 44vh, 360px);
+      height: auto;
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      border: 1px solid rgba(0,229,255,0.22);
+    }
+    #canvas-wrap.hidden { display: none; }
+
+    /* Загрузка / ошибка оверлей */
+    #status-overlay {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 8px;
+      background: rgba(10,10,15,0.92);
+    }
+    #status-overlay.hidden { display: none; }
+    #status-msg { font-size: 0.82rem; letter-spacing: 0.1em; color: var(--cyan); text-align: center; padding: 0 12px; }
+
+    /* Геймпад */
+    #gamepad {
+      display: flex; align-items: center; justify-content: space-between;
+      width: 100%; max-width: 360px; padding: 8px 12px 4px;
+      gap: 8px; flex-shrink: 0;
+    }
+    #gamepad.hidden { display: none; }
+
+    /* D-pad */
+    #dpad {
+      display: grid;
+      grid-template-areas: ". u ." "l m r" ". d .";
+      grid-template-columns: 1fr 1fr 1fr;
+      grid-template-rows: 1fr 1fr 1fr;
+      gap: 3px;
+      width: 140px; height: 140px; flex-shrink: 0;
+    }
+    .dp-btn {
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(0,229,255,0.07); border: 1px solid rgba(0,229,255,0.2);
+      border-radius: 3px; color: var(--cyan); font-size: 1.2rem;
+      cursor: pointer; touch-action: none;
+    }
+    .dp-btn:active, .dp-btn.on { background: rgba(0,229,255,0.25); border-color: var(--cyan); }
+    #dp-up    { grid-area: u; }
+    #dp-left  { grid-area: l; }
+    #dp-mid   { grid-area: m; pointer-events: none; }
+    #dp-right { grid-area: r; }
+    #dp-down  { grid-area: d; }
+    #dp-mid::after { content: '◈'; font-size: 0.8rem; color: rgba(0,229,255,0.15); }
+
+    /* Центральные кнопки SELECT/START */
+    #mid-btns {
+      display: flex; flex-direction: column; align-items: center;
+      gap: 6px; flex-shrink: 0;
+    }
+    .sys-btn {
+      background: rgba(0,255,65,0.06); border: 1px solid rgba(0,255,65,0.2);
+      border-radius: 10px; color: var(--green); font-family: var(--font);
+      font-size: 0.58rem; letter-spacing: 0.08em; padding: 5px 10px;
+      cursor: pointer; touch-action: none; text-align: center; width: 64px;
+    }
+    .sys-btn:active, .sys-btn.on { background: rgba(0,255,65,0.2); border-color: var(--green); }
+
+    /* A / B кнопки */
+    #action-btns {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px; flex-shrink: 0;
+    }
+    .act-btn {
+      width: 58px; height: 58px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--font); font-weight: bold; font-size: 1rem;
+      cursor: pointer; touch-action: none; border: 2px solid;
+    }
+    #btn-b { background: rgba(255,0,85,0.1);  border-color: rgba(255,0,85,0.5);  color: var(--red); }
+    #btn-a { background: rgba(0,255,65,0.1);  border-color: rgba(0,255,65,0.5);  color: var(--green); }
+    #btn-b:active, #btn-b.on { background: rgba(255,0,85,0.3); border-color: var(--red); }
+    #btn-a:active, #btn-a.on { background: rgba(0,255,65,0.3); border-color: var(--green); }
   </style>
 </head>
 <body>
-  <span class="icon">🎮</span>
-  <h1>NES PLAYER</h1>
-  <p class="info">
-    Для работы необходимо:<br>
-    <code>nes/jsnes.min.js</code><br>
-    <code>nes/roms/*.nes</code> (только homebrew CC0/MIT)<br><br>
-    jsnes (MIT): github.com/bfirsh/jsnes<br>
-    Homebrew ROM'ы: itch.io, nesdev.org
-  </p>
-  <a href="/">← МЕНЮ</a>
+  <nav>
+    <a href="/">← МЕНЮ</a>
+    <span class="nav-title">NES</span>
+    <button id="mute-btn">🔇 MUTE</button>
+  </nav>
+
+  <!-- ROM список -->
+  <div id="rom-select">
+    <p class="rom-label">// выбор ROM</p>
+    <!-- Кнопки добавляются динамически -->
+  </div>
+
+  <!-- Игровое поле -->
+  <div id="canvas-wrap" class="hidden">
+    <canvas id="nes" width="256" height="240"></canvas>
+    <div id="status-overlay">
+      <p id="status-msg">ЗАГРУЗКА...</p>
+    </div>
+  </div>
+
+  <!-- Геймпад -->
+  <div id="gamepad" class="hidden">
+    <div id="dpad">
+      <button class="dp-btn" id="dp-up"    aria-label="Вверх">▲</button>
+      <button class="dp-btn" id="dp-left"  aria-label="Влево">◄</button>
+      <div    id="dp-mid"></div>
+      <button class="dp-btn" id="dp-right" aria-label="Вправо">►</button>
+      <button class="dp-btn" id="dp-down"  aria-label="Вниз">▼</button>
+    </div>
+
+    <div id="mid-btns">
+      <button class="sys-btn" id="btn-select" aria-label="Select">SELECT</button>
+      <button class="sys-btn" id="btn-start"  aria-label="Start">START</button>
+    </div>
+
+    <div id="action-btns">
+      <button class="act-btn" id="btn-b" aria-label="B">B</button>
+      <button class="act-btn" id="btn-a" aria-label="A">A</button>
+    </div>
+  </div>
+
+  <!-- jsnes движок -->
+  <script src="/nes/jsnes.min.js"></script>
+
+  <script>
+  // ──────────────────────────────────────────────────────────────────
+  //  NES Player — ESPlay
+  //  jsnes (MIT): https://github.com/bfirsh/jsnes
+  // ──────────────────────────────────────────────────────────────────
+
+  // Список доступных ROM'ов (имя для отображения → путь)
+  const ROMS = [
+    { name: 'PONG (openNES-Pong, zlib)', path: '/nes/roms/pong.nes' }
+  ];
+
+  const nesCanvas    = document.getElementById('nes');
+  const ctx          = nesCanvas.getContext('2d');
+  const imageData    = ctx.createImageData(256, 240);
+  const pixelBuf32   = new Uint32Array(imageData.data.buffer);
+
+  let nes = null;
+  let rAF = null;
+  let muted = true;
+
+  // ── AudioContext ──────────────────────────────────────────────────
+  let audioCtx     = null;
+  let audioBuf     = [];
+  let nextAudioTs  = 0;
+  const SAMPLE_RATE   = 44100;
+  const AUDIO_CHUNKS  = 2048;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: SAMPLE_RATE });
+      nextAudioTs = audioCtx.currentTime;
+    }
+  }
+
+  function queueSample(left, right) {
+    if (muted) return;
+    audioBuf.push((left + right) / 2);
+    if (audioBuf.length >= AUDIO_CHUNKS) {
+      const ab = audioCtx.createBuffer(1, AUDIO_CHUNKS, SAMPLE_RATE);
+      ab.getChannelData(0).set(audioBuf);
+      const src = audioCtx.createBufferSource();
+      src.buffer = ab;
+      src.connect(audioCtx.destination);
+      const now = audioCtx.currentTime;
+      src.start(Math.max(nextAudioTs, now));
+      nextAudioTs = Math.max(nextAudioTs, now) + AUDIO_CHUNKS / SAMPLE_RATE;
+      audioBuf = [];
+    }
+  }
+
+  // ── Рендер кадра ─────────────────────────────────────────────────
+  function onFrame(buf) {
+    // buf[i] = 0x00RRGGBB — jsnes возвращает цвет как 24-битное RGB
+    // ImageData хранит [R,G,B,A,...] — в Uint32Array (little-endian): 0xAABBGGRR
+    for (let i = 0; i < buf.length; i++) {
+      const c = buf[i];
+      pixelBuf32[i] = 0xFF000000        // A=255
+        | ((c & 0x0000FF) << 16)         // B
+        | (c & 0x00FF00)                  // G (stays in place)
+        | ((c >> 16) & 0xFF);             // R
+    }
+    ctx.putImageData(imageData, 0, 0);
+  }
+
+  // ── Инициализация jsnes ───────────────────────────────────────────
+  function createNES() {
+    return new jsnes.NES({
+      onFrame,
+      onAudioSample: queueSample
+    });
+  }
+
+  // ── Загрузка ROM ──────────────────────────────────────────────────
+  async function loadROM(path) {
+    document.getElementById('status-msg').textContent = 'ЗАГРУЗКА ROM...';
+    document.getElementById('status-overlay').classList.remove('hidden');
+
+    try {
+      const resp = await fetch(path);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const arrayBuf = await resp.arrayBuffer();
+      const bytes    = new Uint8Array(arrayBuf);
+      let romStr = '';
+      for (let i = 0; i < bytes.length; i++) romStr += String.fromCharCode(bytes[i]);
+
+      nes = createNES();
+      nes.loadROM(romStr);
+
+      document.getElementById('status-overlay').classList.add('hidden');
+      startLoop();
+    } catch (e) {
+      document.getElementById('status-msg').textContent = `ОШИБКА: ${e.message}`;
+    }
+  }
+
+  // ── Игровой цикл (≈60 fps) ───────────────────────────────────────
+  let lastFrameTime = 0;
+  function startLoop() {
+    if (rAF) cancelAnimationFrame(rAF);
+    lastFrameTime = 0;
+    function tick(time) {
+      rAF = requestAnimationFrame(tick);
+      if (time - lastFrameTime < 14) return; // cap ~60fps на высокочастотных экранах
+      lastFrameTime = time;
+      nes.frame();
+    }
+    rAF = requestAnimationFrame(tick);
+  }
+
+  // ── ROM-список ────────────────────────────────────────────────────
+  function buildROMList() {
+    const container = document.getElementById('rom-select');
+    ROMS.forEach(rom => {
+      const btn = document.createElement('button');
+      btn.className = 'rom-btn';
+      btn.textContent = '▶  ' + rom.name;
+      btn.addEventListener('click', () => {
+        container.classList.add('hidden');
+        document.getElementById('canvas-wrap').classList.remove('hidden');
+        document.getElementById('gamepad').classList.remove('hidden');
+        ensureAudio();
+        loadROM(rom.path);
+      });
+      container.appendChild(btn);
+    });
+    // Если один ROM — авто-запуск
+    if (ROMS.length === 1) {
+      container.classList.add('hidden');
+      document.getElementById('canvas-wrap').classList.remove('hidden');
+      document.getElementById('gamepad').classList.remove('hidden');
+      ensureAudio();
+      loadROM(ROMS[0].path);
+    }
+  }
+
+  // ── Кнопка MUTE ───────────────────────────────────────────────────
+  document.getElementById('mute-btn').addEventListener('click', () => {
+    muted = !muted;
+    document.getElementById('mute-btn').textContent = muted ? '🔇 MUTE' : '🔊 SOUND';
+    if (!muted) ensureAudio();
+  });
+
+  // ── Геймпад ───────────────────────────────────────────────────────
+  const BTN = {
+    a:      jsnes.Controller.BUTTON_A,
+    b:      jsnes.Controller.BUTTON_B,
+    select: jsnes.Controller.BUTTON_SELECT,
+    start:  jsnes.Controller.BUTTON_START,
+    up:     jsnes.Controller.BUTTON_UP,
+    down:   jsnes.Controller.BUTTON_DOWN,
+    left:   jsnes.Controller.BUTTON_LEFT,
+    right:  jsnes.Controller.BUTTON_RIGHT
+  };
+
+  const PAD_MAP = {
+    'dp-up':     'up',
+    'dp-down':   'down',
+    'dp-left':   'left',
+    'dp-right':  'right',
+    'btn-a':     'a',
+    'btn-b':     'b',
+    'btn-start':  'start',
+    'btn-select': 'select'
+  };
+
+  Object.entries(PAD_MAP).forEach(([id, name]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+
+    el.addEventListener('pointerdown', e => {
+      if (!nes) return;
+      nes.buttonDown(1, BTN[name]);
+      el.classList.add('on');
+      e.preventDefault();
+    });
+
+    const release = () => {
+      if (!nes) return;
+      nes.buttonUp(1, BTN[name]);
+      el.classList.remove('on');
+    };
+    el.addEventListener('pointerup',     release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('pointerleave',  release);
+  });
+
+  // ── Клавиатура ────────────────────────────────────────────────────
+  const KB_MAP = {
+    ArrowUp:    'up',   ArrowDown: 'down',
+    ArrowLeft:  'left', ArrowRight: 'right',
+    z: 'a', Z: 'a', x: 'b', X: 'b',
+    Enter: 'start', Shift: 'select'
+  };
+  document.addEventListener('keydown', e => {
+    if (!nes) return;
+    const btn = KB_MAP[e.key];
+    if (btn) { nes.buttonDown(1, BTN[btn]); e.preventDefault(); }
+  });
+  document.addEventListener('keyup', e => {
+    if (!nes) return;
+    const btn = KB_MAP[e.key];
+    if (btn) { nes.buttonUp(1, BTN[btn]); e.preventDefault(); }
+  });
+
+  // ── Старт ─────────────────────────────────────────────────────────
+  buildROMList();
+  </script>
 </body>
 </html>

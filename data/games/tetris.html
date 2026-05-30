@@ -2,10 +2,10 @@
 <!--
   Tetris — ESPlay
   Игровая логика по мотивам: straker
-  https://gist.github.com/straker/3c16d05a477d1d239bcd81f52bcdc5d1
+  https://gist.github.com/straker/3c98304f8a6a9174efd8292800891ea1
   Лицензия оригинала: CC0 1.0 Universal (Public Domain Dedication)
+  Добавлено для ESPlay: тачскрин-управление (свайпы + кнопки), счёт/уровни, мобильный UI
   Лицензия изменений: MIT
-  Статус: в разработке
 -->
 <html lang="ru">
 <head>
@@ -14,34 +14,375 @@
   <meta name="theme-color" content="#0a0a0f">
   <title>Tetris — ESPlay</title>
   <style>
-    :root { --bg: #0a0a0f; --green: #00ff41; --cyan: #00e5ff; --font: 'Courier New', Courier, monospace; }
+    :root {
+      --bg: #0a0a0f; --green: #00ff41; --cyan: #00e5ff; --font: 'Courier New', Courier, monospace;
+    }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
     body {
       background: var(--bg); color: var(--green); font-family: var(--font);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      min-height: 100dvh; gap: 20px; -webkit-tap-highlight-color: transparent;
+      display: flex; flex-direction: column; align-items: center;
+      -webkit-tap-highlight-color: transparent; user-select: none;
     }
     body::after {
-      content: ''; position: fixed; inset: 0;
+      content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
       background: repeating-linear-gradient(to bottom, transparent 0px, transparent 3px, rgba(0,0,0,0.07) 3px, rgba(0,0,0,0.07) 4px);
-      pointer-events: none; z-index: 9999;
     }
-    .icon { font-size: 3.5rem; }
-    h1 { font-size: 2rem; letter-spacing: 0.3em; text-shadow: 0 0 12px var(--green); }
-    .status { color: var(--cyan); font-size: 0.8rem; letter-spacing: 0.15em; }
-    .dots { animation: dots 1.5s steps(4, end) infinite; }
-    @keyframes dots { 0%,100%{content:'.'} 33%{content:'..'} 66%{content:'...'} }
-    a {
-      color: var(--cyan); text-decoration: none; padding: 10px 24px;
-      border: 1px solid rgba(0,229,255,0.4); font-size: 0.82rem; letter-spacing: 0.1em;
+    nav {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; border-bottom: 1px solid rgba(0,255,65,0.18); flex-shrink: 0;
     }
-    a:active { background: rgba(0,229,255,0.1); }
+    nav a { color: var(--cyan); text-decoration: none; font-size: 0.82rem; letter-spacing: 0.05em; padding: 4px 8px; border: 1px solid rgba(0,229,255,0.3); }
+    nav a:active { background: rgba(0,229,255,0.1); }
+    .nav-title { font-size: 1rem; font-weight: bold; letter-spacing: 0.25em; text-shadow: 0 0 8px var(--green); }
+    .nav-score { font-size: 0.75rem; letter-spacing: 0.06em; color: var(--cyan); text-align: right; min-width: 60px; }
+
+    #canvas-wrap { position: relative; flex-shrink: 0; margin-top: 8px; }
+    canvas {
+      display: block;
+      width: min(90vw, 42vh, 240px);
+      height: auto;
+      image-rendering: pixelated; image-rendering: crisp-edges;
+      border: 1px solid rgba(0,255,65,0.22); touch-action: none;
+    }
+
+    #overlay {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background: rgba(10,10,15,0.88); gap: 8px;
+    }
+    #overlay.hidden { display: none; }
+    #overlay-title { font-size: 1.6rem; letter-spacing: 0.25em; text-shadow: 0 0 14px var(--green); }
+    #overlay-sub { font-size: 0.78rem; color: var(--cyan); letter-spacing: 0.08em; text-align: center; padding: 0 12px; }
+    #start-btn {
+      margin-top: 10px; background: transparent; color: var(--green);
+      border: 1px solid var(--green); padding: 10px 32px; font-family: var(--font);
+      font-size: 0.9rem; letter-spacing: 0.18em; text-shadow: 0 0 8px var(--green);
+      box-shadow: 0 0 14px rgba(0,255,65,0.28); cursor: pointer; touch-action: manipulation;
+    }
+    #start-btn:active { background: rgba(0,255,65,0.2); }
+
+    #controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr 1fr;
+      gap: 6px;
+      padding: 8px 14px 6px;
+      width: 100%; max-width: 320px;
+      flex-shrink: 0;
+    }
+    .ctrl-btn {
+      display: flex; align-items: center; justify-content: center;
+      height: 58px; background: rgba(0,255,65,0.06);
+      border: 1px solid rgba(0,255,65,0.22); border-radius: 4px;
+      color: var(--green); font-size: 1.4rem; cursor: pointer;
+      touch-action: none; -webkit-tap-highlight-color: transparent;
+      transition: background 0.05s;
+    }
+    .ctrl-btn:active, .ctrl-btn.pressed {
+      background: rgba(0,255,65,0.24); border-color: var(--green);
+      box-shadow: 0 0 10px rgba(0,255,65,0.35) inset;
+    }
+    #btn-drop { grid-column: span 4; height: 46px; font-size: 1.1rem; }
   </style>
 </head>
 <body>
-  <span class="icon">🟩</span>
-  <h1>TETRIS</h1>
-  <p class="status">СКОРО<span class="dots"></span></p>
-  <a href="/">← МЕНЮ</a>
+  <nav>
+    <a href="/">← МЕНЮ</a>
+    <span class="nav-title">TETRIS</span>
+    <span class="nav-score">SCORE<br><span id="score">0</span></span>
+  </nav>
+
+  <div id="canvas-wrap">
+    <canvas id="game" width="240" height="480"></canvas>
+    <div id="overlay">
+      <h2 id="overlay-title">TETRIS</h2>
+      <p id="overlay-sub">СВАЙПЫ ИЛИ КНОПКИ НИЖЕ</p>
+      <button id="start-btn">▶&nbsp; СТАРТ</button>
+    </div>
+  </div>
+
+  <div id="controls">
+    <button class="ctrl-btn" id="btn-left"   aria-label="Влево">◄</button>
+    <button class="ctrl-btn" id="btn-right"  aria-label="Вправо">►</button>
+    <button class="ctrl-btn" id="btn-rotate" aria-label="Поворот">↻</button>
+    <button class="ctrl-btn" id="btn-drop"   aria-label="Вниз">▼ ВНИЗ</button>
+  </div>
+
+  <script>
+  // ──────────────────────────────────────────────────────────────────
+  //  Tetris — по мотивам straker (CC0)
+  // ──────────────────────────────────────────────────────────────────
+  const canvas  = document.getElementById('game');
+  const ctx     = canvas.getContext('2d');
+  const COLS    = 10;
+  const ROWS    = 20;
+  const GRID    = canvas.width / COLS;   // 24
+
+  const COLORS = {
+    I: '#00e5ff', J: '#4488ff', L: '#ff8800',
+    O: '#ffcc00', S: '#00ff41', T: '#cc44ff', Z: '#ff0055'
+  };
+
+  const SHAPES = {
+    I: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]],
+    J: [[1,0,0],[1,1,1],[0,0,0]],
+    L: [[0,0,1],[1,1,1],[0,0,0]],
+    O: [[1,1],[1,1]],
+    S: [[0,1,1],[1,1,0],[0,0,0]],
+    T: [[0,1,0],[1,1,1],[0,0,0]],
+    Z: [[1,1,0],[0,1,1],[0,0,0]]
+  };
+
+  let playfield, sequence, piece, score, lines, level;
+  let dropAccum, lastTs, rAF, gameRunning;
+
+  // ── Генератор последовательности («bag system») ──────────────────
+  function refillBag() {
+    const bag = ['I','J','L','O','S','T','Z'];
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+    sequence.push(...bag);
+  }
+
+  function nextPiece() {
+    if (sequence.length < 3) refillBag();
+    const name   = sequence.pop();
+    const matrix = SHAPES[name];
+    return {
+      name,
+      matrix,
+      row: name === 'I' ? -1 : -2,
+      col: Math.floor(COLS / 2) - Math.ceil(matrix[0].length / 2)
+    };
+  }
+
+  function rotate(matrix) {
+    const N = matrix.length - 1;
+    return matrix.map((row, i) => row.map((_, j) => matrix[N - j][i]));
+  }
+
+  function valid(matrix, row, col) {
+    for (let r = 0; r < matrix.length; r++)
+      for (let c = 0; c < matrix[r].length; c++)
+        if (matrix[r][c] && (
+          col + c < 0 || col + c >= COLS ||
+          row + r >= ROWS ||
+          (row + r >= 0 && playfield[row + r][col + c])
+        )) return false;
+    return true;
+  }
+
+  function lock() {
+    for (let r = 0; r < piece.matrix.length; r++)
+      for (let c = 0; c < piece.matrix[r].length; c++)
+        if (piece.matrix[r][c]) {
+          if (piece.row + r < 0) { endGame(); return; }
+          playfield[piece.row + r][piece.col + c] = piece.name;
+        }
+
+    let cleared = 0;
+    for (let r = ROWS - 1; r >= 0;) {
+      if (playfield[r].every(v => v)) {
+        playfield.splice(r, 1);
+        playfield.unshift(new Array(COLS).fill(0));
+        cleared++;
+      } else r--;
+    }
+    if (cleared) {
+      score += [0, 100, 300, 500, 800][cleared];
+      lines += cleared;
+      level  = Math.floor(lines / 10) + 1;
+      document.getElementById('score').textContent = score;
+    }
+    piece = nextPiece();
+  }
+
+  function ghostRow() {
+    let r = piece.row;
+    while (valid(piece.matrix, r + 1, piece.col)) r++;
+    return r;
+  }
+
+  function draw() {
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Сетка
+    ctx.strokeStyle = 'rgba(0,255,65,0.04)';
+    ctx.lineWidth = 0.5;
+    for (let x = 0; x <= canvas.width; x += GRID) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+    }
+    for (let y = 0; y <= canvas.height; y += GRID) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke();
+    }
+
+    // Уложенные фигуры
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c < COLS; c++)
+        if (playfield[r][c]) {
+          ctx.fillStyle = COLORS[playfield[r][c]];
+          ctx.fillRect(c * GRID + 1, r * GRID + 1, GRID - 2, GRID - 2);
+        }
+
+    // Тень (ghost)
+    const gr = ghostRow();
+    ctx.globalAlpha = 0.18;
+    ctx.fillStyle = COLORS[piece.name];
+    for (let r = 0; r < piece.matrix.length; r++)
+      for (let c = 0; c < piece.matrix[r].length; c++)
+        if (piece.matrix[r][c] && gr + r >= 0)
+          ctx.fillRect((piece.col + c) * GRID + 1, (gr + r) * GRID + 1, GRID - 2, GRID - 2);
+    ctx.globalAlpha = 1;
+
+    // Текущая фигура
+    ctx.shadowColor = COLORS[piece.name];
+    ctx.shadowBlur  = 6;
+    ctx.fillStyle   = COLORS[piece.name];
+    for (let r = 0; r < piece.matrix.length; r++)
+      for (let c = 0; c < piece.matrix[r].length; c++)
+        if (piece.matrix[r][c] && piece.row + r >= 0)
+          ctx.fillRect((piece.col + c) * GRID + 1, (piece.row + r) * GRID + 1, GRID - 2, GRID - 2);
+    ctx.shadowBlur = 0;
+  }
+
+  function dropInterval() {
+    return Math.max(80, 600 - (level - 1) * 50);
+  }
+
+  function loop(ts) {
+    rAF = requestAnimationFrame(loop);
+    if (lastTs === null) { lastTs = ts; return; }
+    const dt = Math.min(ts - lastTs, 50);
+    lastTs = ts;
+
+    dropAccum += dt;
+    if (dropAccum >= dropInterval()) {
+      dropAccum = 0;
+      piece.row++;
+      if (!valid(piece.matrix, piece.row, piece.col)) {
+        piece.row--;
+        lock();
+      }
+    }
+    draw();
+  }
+
+  function startGame() {
+    playfield = [];
+    for (let r = 0; r < ROWS; r++) playfield[r] = new Array(COLS).fill(0);
+    sequence   = [];
+    score      = 0;
+    lines      = 0;
+    level      = 1;
+    dropAccum  = 0;
+    lastTs     = null;
+    gameRunning = true;
+
+    document.getElementById('score').textContent = '0';
+    document.getElementById('overlay').classList.add('hidden');
+
+    refillBag();
+    piece = nextPiece();
+
+    if (rAF) cancelAnimationFrame(rAF);
+    rAF = requestAnimationFrame(loop);
+  }
+
+  function endGame() {
+    gameRunning = false;
+    cancelAnimationFrame(rAF); rAF = null;
+    draw();
+    document.getElementById('overlay-title').textContent = 'GAME OVER';
+    document.getElementById('overlay-sub').textContent   = `СЧЁТ: ${score}`;
+    document.getElementById('start-btn').textContent     = '▶  ИГРАТЬ СНОВА';
+    document.getElementById('overlay').classList.remove('hidden');
+  }
+
+  // ── Управление ───────────────────────────────────────────────────
+  function moveLeft()  {
+    if (!gameRunning) return;
+    if (valid(piece.matrix, piece.row, piece.col - 1)) piece.col--;
+    draw();
+  }
+  function moveRight() {
+    if (!gameRunning) return;
+    if (valid(piece.matrix, piece.row, piece.col + 1)) piece.col++;
+    draw();
+  }
+  function doRotate()  {
+    if (!gameRunning) return;
+    const m = rotate(piece.matrix);
+    // Wall kick: сдвигаем если не помещается
+    let offset = 0;
+    if      (!valid(m, piece.row, piece.col)) offset = 1;
+    if (offset && !valid(m, piece.row, piece.col + 1)) offset = -1;
+    if (offset && !valid(m, piece.row, piece.col - 1)) offset = 0;
+    if (valid(m, piece.row, piece.col + offset)) {
+      piece.matrix = m;
+      piece.col += offset;
+    }
+    draw();
+  }
+  function softDrop()  {
+    if (!gameRunning) return;
+    piece.row++;
+    if (!valid(piece.matrix, piece.row, piece.col)) {
+      piece.row--;
+      lock();
+    }
+    dropAccum = 0;
+    draw();
+  }
+
+  // Клавиатура
+  document.addEventListener('keydown', e => {
+    if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+    if (e.key === ' ' || e.key === 'Enter') { if (!gameRunning) startGame(); return; }
+    switch (e.key) {
+      case 'ArrowLeft':  moveLeft();  break;
+      case 'ArrowRight': moveRight(); break;
+      case 'ArrowUp':    doRotate();  break;
+      case 'ArrowDown':  softDrop();  break;
+    }
+  });
+
+  // Свайпы по canvas
+  const MIN_SWIPE = 28;
+  let tx0, ty0;
+  canvas.addEventListener('touchstart', e => { tx0 = e.touches[0].clientX; ty0 = e.touches[0].clientY; e.preventDefault(); }, { passive: false });
+  canvas.addEventListener('touchend', e => {
+    const dx = e.changedTouches[0].clientX - tx0;
+    const dy = e.changedTouches[0].clientY - ty0;
+    if (Math.abs(dx) < MIN_SWIPE && Math.abs(dy) < MIN_SWIPE) {
+      if (!gameRunning) startGame();
+      return;
+    }
+    if (Math.abs(dx) > Math.abs(dy)) { dx > 0 ? moveRight() : moveLeft(); }
+    else { dy > 0 ? softDrop() : doRotate(); }
+    e.preventDefault();
+  }, { passive: false });
+
+  // Кнопки управления (pointerdown для мгновенного отклика)
+  function bindBtn(id, fn) {
+    const btn = document.getElementById(id);
+    btn.addEventListener('pointerdown', e => { fn(); btn.classList.add('pressed'); e.preventDefault(); });
+    btn.addEventListener('pointerup',     () => btn.classList.remove('pressed'));
+    btn.addEventListener('pointercancel', () => btn.classList.remove('pressed'));
+    btn.addEventListener('pointerleave',  () => btn.classList.remove('pressed'));
+  }
+  bindBtn('btn-left',   moveLeft);
+  bindBtn('btn-right',  moveRight);
+  bindBtn('btn-rotate', doRotate);
+  bindBtn('btn-drop',   softDrop);
+
+  document.getElementById('start-btn').addEventListener('click', startGame);
+
+  // Начальный экран
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  </script>
 </body>
 </html>

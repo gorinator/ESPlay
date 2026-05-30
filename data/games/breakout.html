@@ -4,8 +4,8 @@
   Игровая логика по мотивам: straker
   https://gist.github.com/straker/98a2aed6a7686d26c04810f08bfaf66b
   Лицензия оригинала: CC0 1.0 Universal (Public Domain Dedication)
+  Добавлено для ESPlay: тачскрин (перетаскивание ракетки), жизни, счёт, мобильный UI
   Лицензия изменений: MIT
-  Статус: в разработке
 -->
 <html lang="ru">
 <head>
@@ -16,32 +16,255 @@
   <style>
     :root { --bg: #0a0a0f; --green: #00ff41; --cyan: #00e5ff; --font: 'Courier New', Courier, monospace; }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
     body {
       background: var(--bg); color: var(--green); font-family: var(--font);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      min-height: 100dvh; gap: 20px; -webkit-tap-highlight-color: transparent;
+      display: flex; flex-direction: column; align-items: center;
+      -webkit-tap-highlight-color: transparent; user-select: none;
     }
     body::after {
-      content: ''; position: fixed; inset: 0;
+      content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9999;
       background: repeating-linear-gradient(to bottom, transparent 0px, transparent 3px, rgba(0,0,0,0.07) 3px, rgba(0,0,0,0.07) 4px);
-      pointer-events: none; z-index: 9999;
     }
-    .icon { font-size: 3.5rem; }
-    h1 { font-size: 2rem; letter-spacing: 0.3em; text-shadow: 0 0 12px var(--green); }
-    .status { color: var(--cyan); font-size: 0.8rem; letter-spacing: 0.15em; }
-    .dots { animation: dots 1.5s steps(4, end) infinite; }
-    @keyframes dots { 0%,100%{content:'.'} 33%{content:'..'} 66%{content:'...'} }
-    a {
-      color: var(--cyan); text-decoration: none; padding: 10px 24px;
-      border: 1px solid rgba(0,229,255,0.4); font-size: 0.82rem; letter-spacing: 0.1em;
+    nav {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 14px; border-bottom: 1px solid rgba(0,255,65,0.18); flex-shrink: 0;
     }
-    a:active { background: rgba(0,229,255,0.1); }
+    nav a { color: var(--cyan); text-decoration: none; font-size: 0.82rem; letter-spacing: 0.05em; padding: 4px 8px; border: 1px solid rgba(0,229,255,0.3); }
+    nav a:active { background: rgba(0,229,255,0.1); }
+    .nav-title { font-size: 1rem; font-weight: bold; letter-spacing: 0.25em; text-shadow: 0 0 8px var(--green); }
+    .nav-info { font-size: 0.72rem; letter-spacing: 0.06em; color: var(--cyan); text-align: right; }
+
+    #canvas-wrap { position: relative; flex-shrink: 0; margin-top: 8px; }
+    canvas {
+      display: block;
+      width: min(94vw, 57vh, 380px);
+      height: auto;
+      image-rendering: pixelated; image-rendering: crisp-edges;
+      border: 1px solid rgba(0,255,65,0.22); touch-action: none;
+    }
+    #overlay {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background: rgba(10,10,15,0.88); gap: 8px;
+    }
+    #overlay.hidden { display: none; }
+    #overlay-title { font-size: 1.6rem; letter-spacing: 0.25em; text-shadow: 0 0 14px var(--green); }
+    #overlay-sub { font-size: 0.78rem; color: var(--cyan); letter-spacing: 0.06em; text-align: center; padding: 0 12px; line-height: 1.7; }
+    #start-btn {
+      margin-top: 10px; background: transparent; color: var(--green);
+      border: 1px solid var(--green); padding: 10px 32px; font-family: var(--font);
+      font-size: 0.9rem; letter-spacing: 0.18em; text-shadow: 0 0 8px var(--green);
+      box-shadow: 0 0 14px rgba(0,255,65,0.28); cursor: pointer; touch-action: manipulation;
+    }
+    #start-btn:active { background: rgba(0,255,65,0.2); }
   </style>
 </head>
 <body>
-  <span class="icon">🏓</span>
-  <h1>BREAKOUT</h1>
-  <p class="status">СКОРО<span class="dots"></span></p>
-  <a href="/">← МЕНЮ</a>
+  <nav>
+    <a href="/">← МЕНЮ</a>
+    <span class="nav-title">BREAKOUT</span>
+    <span class="nav-info"><span id="lives-disp">● ● ●</span><br><span id="score">0</span></span>
+  </nav>
+
+  <div id="canvas-wrap">
+    <canvas id="game" width="400" height="500"></canvas>
+    <div id="overlay">
+      <h2 id="overlay-title">BREAKOUT</h2>
+      <p id="overlay-sub">ТЯНИ РАКЕТКУ ПАЛЬЦЕМ<br>ТАП — ЗАПУСК МЯЧА</p>
+      <button id="start-btn">▶&nbsp; СТАРТ</button>
+    </div>
+  </div>
+
+  <script>
+  // ──────────────────────────────────────────────────────────────────
+  //  Breakout — по мотивам straker (CC0)
+  // ──────────────────────────────────────────────────────────────────
+  const canvas = document.getElementById('game');
+  const ctx    = canvas.getContext('2d');
+
+  const WALL      = 12;
+  const BRICK_W   = 25;
+  const BRICK_H   = 12;
+  const BRICK_GAP = 2;
+
+  const LEVEL = [
+    [],[],[],[],[],[],
+    ['R','R','R','R','R','R','R','R','R','R','R','R','R','R'],
+    ['R','R','R','R','R','R','R','R','R','R','R','R','R','R'],
+    ['O','O','O','O','O','O','O','O','O','O','O','O','O','O'],
+    ['O','O','O','O','O','O','O','O','O','O','O','O','O','O'],
+    ['G','G','G','G','G','G','G','G','G','G','G','G','G','G'],
+    ['G','G','G','G','G','G','G','G','G','G','G','G','G','G'],
+    ['Y','Y','Y','Y','Y','Y','Y','Y','Y','Y','Y','Y','Y','Y'],
+    ['Y','Y','Y','Y','Y','Y','Y','Y','Y','Y','Y','Y','Y','Y']
+  ];
+  const CMAP = { R: '#ff0055', O: '#ff8800', G: '#00ff41', Y: '#ffcc00' };
+  const GLOW = { R: '#ff0055', O: '#ff6600', G: '#00ff41', Y: '#ffaa00' };
+
+  let bricks, paddle, ball, lives, score, gameRunning, rAF;
+
+  function buildBricks() {
+    const b = [];
+    for (let row = 0; row < LEVEL.length; row++)
+      for (let col = 0; col < LEVEL[row].length; col++) {
+        const code = LEVEL[row][col];
+        b.push({
+          x: WALL + (BRICK_W + BRICK_GAP) * col,
+          y: WALL + (BRICK_H + BRICK_GAP) * row,
+          color: CMAP[code], glow: GLOW[code],
+          w: BRICK_W, h: BRICK_H
+        });
+      }
+    return b;
+  }
+
+  function startGame() {
+    bricks = buildBricks();
+    paddle = { x: canvas.width / 2 - 30, y: 448, w: 60, h: BRICK_H, dx: 0 };
+    ball   = { x: canvas.width / 2 - 4, y: 340, w: 8, h: 8, speed: 2.8, dx: 0, dy: 0 };
+    lives  = 3;
+    score  = 0;
+    gameRunning = true;
+    updateHUD();
+    document.getElementById('overlay').classList.add('hidden');
+    if (rAF) cancelAnimationFrame(rAF);
+    rAF = requestAnimationFrame(loop);
+  }
+
+  function updateHUD() {
+    document.getElementById('score').textContent = score;
+    document.getElementById('lives-disp').textContent = '● '.repeat(lives).trim() || '○';
+  }
+
+  function hits(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  }
+
+  function loop() {
+    rAF = requestAnimationFrame(loop);
+
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Клавиатурное движение ракетки
+    paddle.x = Math.min(Math.max(WALL, paddle.x + paddle.dx), canvas.width - WALL - paddle.w);
+
+    // Мяч
+    if (ball.dx || ball.dy) {
+      ball.x += ball.dx;
+      ball.y += ball.dy;
+
+      if (ball.x < WALL)                          { ball.x = WALL; ball.dx = Math.abs(ball.dx); }
+      if (ball.x + ball.w > canvas.width - WALL)  { ball.x = canvas.width - WALL - ball.w; ball.dx = -Math.abs(ball.dx); }
+      if (ball.y < WALL)                           { ball.y = WALL; ball.dy = Math.abs(ball.dy); }
+
+      if (ball.y > canvas.height + 10) {
+        lives--;
+        updateHUD();
+        if (lives <= 0) { endGame(false); return; }
+        ball.x = canvas.width / 2 - 4; ball.y = 340;
+        ball.dx = 0; ball.dy = 0;
+      }
+
+      // Ракетка — угол отскока зависит от точки удара
+      if (hits(ball, paddle)) {
+        const relX = (ball.x + ball.w / 2) - (paddle.x + paddle.w / 2);
+        ball.dx = relX * 0.18;
+        ball.dy = -Math.abs(ball.dy);
+        ball.y  = paddle.y - ball.h;
+      }
+
+      // Блоки
+      for (let i = 0; i < bricks.length; i++) {
+        const brick = bricks[i];
+        if (hits(ball, brick)) {
+          bricks.splice(i, 1);
+          score += 10;
+          // Определяем сторону столкновения
+          if (ball.y + ball.h - ball.speed <= brick.y ||
+              ball.y >= brick.y + brick.h - ball.speed) {
+            ball.dy *= -1;
+          } else {
+            ball.dx *= -1;
+          }
+          updateHUD();
+          if (bricks.length === 0) { endGame(true); return; }
+          break;
+        }
+      }
+    }
+
+    // Стены
+    ctx.fillStyle = 'rgba(0,255,65,0.1)';
+    ctx.fillRect(0, 0, canvas.width, WALL);
+    ctx.fillRect(0, 0, WALL, canvas.height);
+    ctx.fillRect(canvas.width - WALL, 0, WALL, canvas.height);
+
+    // Блоки
+    bricks.forEach(b => {
+      ctx.shadowColor = b.glow; ctx.shadowBlur = 4;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+    });
+    ctx.shadowBlur = 0;
+
+    // Ракетка
+    ctx.shadowColor = '#00e5ff'; ctx.shadowBlur = 10;
+    ctx.fillStyle = '#00e5ff';
+    ctx.fillRect(paddle.x, paddle.y, paddle.w, paddle.h);
+    ctx.shadowBlur = 0;
+
+    // Мяч
+    const moving = !!(ball.dx || ball.dy);
+    ctx.shadowColor = '#00ff41'; ctx.shadowBlur = moving ? 12 : 0;
+    ctx.fillStyle = moving ? '#00ff41' : 'rgba(0,255,65,0.4)';
+    ctx.beginPath();
+    ctx.arc(ball.x + ball.w / 2, ball.y + ball.h / 2, ball.w / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+
+  function endGame(win) {
+    gameRunning = false;
+    cancelAnimationFrame(rAF); rAF = null;
+    document.getElementById('overlay-title').textContent = win ? 'ПОБЕДА!' : 'GAME OVER';
+    document.getElementById('overlay-sub').textContent   = `СЧЁТ: ${score}`;
+    document.getElementById('start-btn').textContent     = '▶  ИГРАТЬ СНОВА';
+    document.getElementById('overlay').classList.remove('hidden');
+  }
+
+  function launchBall() {
+    if (!gameRunning || ball.dx || ball.dy) return;
+    ball.dx =  ball.speed;
+    ball.dy = -ball.speed;
+  }
+
+  // Тачскрин
+  canvas.addEventListener('touchmove', e => {
+    if (!gameRunning) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.touches[0].clientX - rect.left) * (canvas.width / rect.width);
+    paddle.x = Math.min(Math.max(WALL, x - paddle.w / 2), canvas.width - WALL - paddle.w);
+    e.preventDefault();
+  }, { passive: false });
+  canvas.addEventListener('touchstart', e => { launchBall(); e.preventDefault(); }, { passive: false });
+
+  // Клавиатура
+  document.addEventListener('keydown', e => {
+    if (e.key === ' ') { e.preventDefault(); launchBall(); return; }
+    if (e.key === 'Enter' && !gameRunning) { startGame(); return; }
+    if (e.key === 'ArrowLeft')  { paddle.dx = -4; e.preventDefault(); }
+    if (e.key === 'ArrowRight') { paddle.dx =  4; e.preventDefault(); }
+  });
+  document.addEventListener('keyup', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') paddle.dx = 0;
+  });
+
+  document.getElementById('start-btn').addEventListener('click', startGame);
+
+  ctx.fillStyle = '#0a0a0f';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  </script>
 </body>
 </html>
