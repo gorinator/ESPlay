@@ -5,10 +5,6 @@ dist/
 # Claude Code service files
 .claude/
 
-# Build scripts (local only)
-build_merged.bat
-build_merged.sh
-
 # OS
 Thumbs.db
 .DS_Store
