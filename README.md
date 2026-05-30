@@ -25,7 +25,7 @@ Snake · Tetris · Breakout · Frogger · Sokoban · NES homebrew
 
 ## Железо
 
-ESP32 · RISC-V 160 MHz · 4 MB Flash · Wi-Fi 2.4 GHz · USB-C
+**ESP32-C3** · RISC-V 160 MHz · 4 MB Flash · Wi-Fi 2.4 GHz · USB-C
 
 ---
 
@@ -41,16 +41,34 @@ esptool --chip esp32c3 write_flash 0x0 esplay_merged.bin
 
 ## Собрать самому
 
-```bash
-# 1. Собрать образ
-build_merged.bat          # Windows
-./build_merged.sh         # Linux / macOS
+### 1. Установи инструменты
 
-# 2. Залить на плату
-esptool --chip esp32c3 write_flash 0x0 dist/esplay_merged.bin
+```bash
+# arduino-cli: https://arduino.github.io/arduino-cli/installation/
+arduino-cli core install esp32:esp32   # ESP32 core + mkspiffs (в комплекте)
+
+pip install esptool
 ```
 
-Нужны: `arduino-cli`, `mklittlefs`, `esptool` (`pip install esptool`).
+> `mkspiffs` устанавливать отдельно не нужно — он входит в ESP32 core.
+
+### 2. Собери образ
+
+```bash
+build_merged.bat      # Windows
+./build_merged.sh     # Linux / macOS
+```
+
+Скрипт последовательно:
+1. Компилирует прошивку через `arduino-cli`
+2. Упаковывает папку `data/` в SPIFFS-образ через `mkspiffs`
+3. Объединяет всё в один файл `dist/esplay_merged.bin` через `esptool`
+
+### 3. Прошей плату
+
+```bash
+esptool --chip esp32c3 write_flash 0x0 dist/esplay_merged.bin
+```
 
 ## Подключиться
 
