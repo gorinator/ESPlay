@@ -29,7 +29,17 @@ ESP32 · RISC-V 160 MHz · 4 MB Flash · Wi-Fi 2.4 GHz · USB-C
 
 ---
 
-## Прошить
+## Готовая прошивка
+
+Плата: **ESP32-C3** (4 MB Flash)
+
+[**Скачать esplay_merged.bin**](dist/esplay_merged.bin)
+
+```bash
+esptool --chip esp32c3 write_flash 0x0 esplay_merged.bin
+```
+
+## Собрать самому
 
 ```bash
 # 1. Собрать образ

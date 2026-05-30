@@ -1,6 +1,9 @@
 # Build artifacts
 .build_temp/
-dist/
+
+# dist/ - track only the final merged binary
+dist/*
+!dist/esplay_merged.bin
 
 # Claude Code service files
 .claude/
