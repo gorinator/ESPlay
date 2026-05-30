@@ -5,8 +5,9 @@ dist/
 # Claude Code service files
 .claude/
 
-# Windows build script
+# Build scripts (local only)
 build_merged.bat
+build_merged.sh
 
 # OS
 Thumbs.db
