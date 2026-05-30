@@ -412,7 +412,9 @@
         buildROMList();
       } else {
         fill.style.background = 'var(--red)';
-        setUploadMsg('ОШИБКА ' + xhr.status, true);
+        let msg = 'ОШИБКА ' + xhr.status;
+        try { const j = JSON.parse(xhr.responseText); if (j.error) msg += ': ' + j.error; } catch {}
+        setUploadMsg(msg, true);
       }
     };
     xhr.onerror = () => { fill.style.background = 'var(--red)'; setUploadMsg('ОШИБКА СЕТИ', true); };

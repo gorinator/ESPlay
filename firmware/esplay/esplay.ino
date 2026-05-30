@@ -107,8 +107,51 @@ bool serveFile(const String& path) {
 
 // ─── ROM API ─────────────────────────────────────────────────────────
 
-File   _uf;   // файл текущей загрузки
-String _up;   // путь к нему (пусто → ошибка)
+File   _uf;    // файл текущей загрузки
+String _up;    // путь к нему (пусто → ошибка)
+String _upErr; // причина ошибки для ответа
+
+// Нормализует имя файла: URL-decode, убирает опасные символы,
+// обрезает до 20 символов чтобы полный путь /nes/roms/XX... ≤ 30 < 31 (лимит SPIFFS)
+String romSafeName(const String& raw) {
+  // URL-decode (%XX → char)
+  String s;
+  for (int i = 0; i < (int)raw.length(); i++) {
+    if (raw[i] == '%' && i + 2 < (int)raw.length()) {
+      int hi = 0, lo = 0;
+      char h = raw[i+1], l = raw[i+2];
+      hi = (h>='0'&&h<='9') ? h-'0' : (h>='a'&&h<='f') ? h-'a'+10 : (h>='A'&&h<='F') ? h-'A'+10 : -1;
+      lo = (l>='0'&&l<='9') ? l-'0' : (l>='a'&&l<='f') ? l-'a'+10 : (l>='A'&&l<='F') ? l-'A'+10 : -1;
+      if (hi >= 0 && lo >= 0) { s += (char)(hi*16 + lo); i += 2; continue; }
+    }
+    s += raw[i];
+  }
+
+  // Оставляем: буквы, цифры, точку, дефис, подчёркивание
+  // Пробелы и ()[] → подчёркивание (без дублей)
+  String clean;
+  for (unsigned i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if ((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='.'||c=='-'||c=='_') {
+      clean += c;
+    } else if (c==' '||c=='('||c==')'||c=='['||c==']') {
+      if (clean.length() && clean[clean.length()-1] != '_') clean += '_';
+    }
+  }
+
+  // Убираем точки в начале и подчёркивания на конце (перед расширением)
+  while (clean.length() && clean[0] == '.') clean = clean.substring(1);
+
+  // Обрезаем: база ≤ 16 символов + ".nes" = 20 → путь ≤ 30 символов
+  if (!clean.endsWith(".nes")) return "";
+  String base = clean.substring(0, clean.length() - 4);
+  while (base.length() && base[base.length()-1] == '_') base = base.substring(0, base.length()-1);
+  if (base.length() > 16) base = base.substring(0, 16);
+  while (base.length() && base[base.length()-1] == '_') base = base.substring(0, base.length()-1);
+  if (base.length() == 0) return "";
+  return base + ".nes";
+}
+
 
 // GET /api/roms — JSON-список .nes файлов из /nes/roms/
 void handleListRoms() {
@@ -143,30 +186,50 @@ void handleListRoms() {
 void handleUploadChunk() {
   HTTPUpload& up = webServer.upload();
   if (up.status == UPLOAD_FILE_START) {
-    _up = "";
-    String name = up.filename;
-    name.replace("\\", "/");
-    int sl = name.lastIndexOf('/');
-    if (sl >= 0) name = name.substring(sl + 1);
-    if (!name.endsWith(".nes") || name.length() < 5 || name.length() > 64) return;
+    _up = ""; _upErr = "";
+
+    // Убираем путь (мобильные браузеры иногда шлют полный путь)
+    String raw = up.filename;
+    raw.replace("\\", "/");
+    int sl = raw.lastIndexOf('/');
+    if (sl >= 0) raw = raw.substring(sl + 1);
+
+    Serial.printf("[UPLOAD] raw: '%s'\n", raw.c_str());
+
+    String name = romSafeName(raw);
+    if (name.length() == 0) {
+      _upErr = "bad filename: " + raw;
+      Serial.printf("[UPLOAD] rejected: '%s'\n", raw.c_str());
+      return;
+    }
+
     _up = "/nes/roms/" + name;
+    Serial.printf("[UPLOAD] -> %s\n", _up.c_str());
     _uf = SPIFFS.open(_up, FILE_WRITE);
-    if (!_uf) { _up = ""; Serial.println(F("[UPLOAD] open failed")); }
-    else        Serial.printf("[UPLOAD] %s\n", _up.c_str());
+    if (!_uf) {
+      _upErr = "fs error";
+      Serial.printf("[UPLOAD] SPIFFS open failed (path len=%d)\n", _up.length());
+      _up = "";
+    }
   } else if (up.status == UPLOAD_FILE_WRITE) {
     if (_uf) _uf.write(up.buf, up.currentSize);
   } else if (up.status == UPLOAD_FILE_END) {
     if (_uf) { _uf.close(); Serial.printf("[UPLOAD] done %u B\n", (unsigned)up.totalSize); }
   } else if (up.status == UPLOAD_FILE_ABORTED) {
     if (_uf) { _uf.close(); if (_up.length()) SPIFFS.remove(_up); _up = ""; }
+    _upErr = "aborted";
   }
 }
 
 // POST /api/upload — финальный ответ
 void handleUploadDone() {
   if (_uf) _uf.close();
-  webServer.send(_up.length() ? 200 : 400, "application/json",
-    _up.length() ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"bad file\"}");
+  if (_up.length()) {
+    webServer.send(200, "application/json", "{\"ok\":true}");
+  } else {
+    String body = "{\"ok\":false,\"error\":\"" + _upErr + "\"}";
+    webServer.send(400, "application/json", body);
+  }
 }
 
 // DELETE /api/roms?name=file.nes
