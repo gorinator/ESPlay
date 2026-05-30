@@ -134,19 +134,58 @@
     #btn-a { background: rgba(0,255,65,0.1);  border-color: rgba(0,255,65,0.5);  color: var(--green); }
     #btn-b:active, #btn-b.on { background: rgba(255,0,85,0.3); border-color: var(--red); }
     #btn-a:active, #btn-a.on { background: rgba(0,255,65,0.3); border-color: var(--green); }
+
+    /* ROM строка с кнопкой удаления */
+    .rom-row { display: flex; width: 100%; max-width: 320px; gap: 4px; }
+    .rom-row .rom-btn { flex: 1; }
+    .del-btn {
+      background: rgba(255,0,85,0.06); border: 1px solid rgba(255,0,85,0.2);
+      color: var(--red); font-family: var(--font); font-size: 1.1rem;
+      padding: 0 14px; cursor: pointer; touch-action: manipulation; flex-shrink: 0;
+    }
+    .del-btn:active { background: rgba(255,0,85,0.25); }
+
+    /* Загрузка ROM-файла */
+    .sep-line { width: 100%; max-width: 320px; border: none; border-top: 1px solid rgba(0,229,255,0.12); margin: 2px 0; }
+    .upload-btn { color: var(--green); border-color: rgba(0,255,65,0.3); background: rgba(0,255,65,0.05); text-align: center; }
+    .upload-btn:active { background: rgba(0,255,65,0.15); }
+    .prog-wrap { width: 100%; max-width: 320px; }
+    .prog-bar { height: 3px; background: rgba(0,255,65,0.12); }
+    #prog-fill { height: 100%; width: 0; background: var(--green); transition: width 0.1s; }
+    #upload-msg { font-size: 0.68rem; letter-spacing: 0.08em; color: var(--green); text-align: center; margin-top: 4px; }
+
+    /* Кнопка «назад к ROM-списку» в nav */
+    #back-btn {
+      display: none; background: transparent; color: var(--cyan);
+      border: 1px solid rgba(0,229,255,0.3); font-family: var(--font);
+      font-size: 0.7rem; letter-spacing: 0.05em; padding: 4px 8px; cursor: pointer; touch-action: manipulation;
+    }
+    #back-btn:active { background: rgba(0,229,255,0.1); }
   </style>
 </head>
 <body>
   <nav>
     <a href="/">← МЕНЮ</a>
     <span class="nav-title">NES</span>
-    <button id="mute-btn">🔇 MUTE</button>
+    <div style="display:flex;gap:4px">
+      <button id="back-btn">↩ ROMЫ</button>
+      <button id="mute-btn">🔇 MUTE</button>
+    </div>
   </nav>
 
   <!-- ROM список -->
   <div id="rom-select">
     <p class="rom-label">// выбор ROM</p>
-    <!-- Кнопки добавляются динамически -->
+    <!-- ROM-строки добавляются динамически перед #upload-area -->
+    <div id="upload-area">
+      <hr class="sep-line">
+      <input type="file" id="rom-file" accept=".nes" style="display:none">
+      <button class="rom-btn upload-btn" id="upload-btn">[ + ЗАГРУЗИТЬ ROM ]</button>
+      <div class="prog-wrap hidden" id="upload-progress">
+        <div class="prog-bar"><div id="prog-fill"></div></div>
+        <p id="upload-msg"></p>
+      </div>
+    </div>
   </div>
 
   <!-- Игровое поле -->
@@ -186,11 +225,6 @@
   //  NES Player — ESPlay
   //  jsnes (MIT): https://github.com/bfirsh/jsnes
   // ──────────────────────────────────────────────────────────────────
-
-  // Список доступных ROM'ов (имя для отображения → путь)
-  const ROMS = [
-    { name: 'PONG (openNES-Pong, zlib)', path: '/nes/roms/pong.nes' }
-  ];
 
   const nesCanvas    = document.getElementById('nes');
   const ctx          = nesCanvas.getContext('2d');
@@ -290,31 +324,122 @@
     rAF = requestAnimationFrame(tick);
   }
 
-  // ── ROM-список ────────────────────────────────────────────────────
-  function buildROMList() {
+  // ── ROM API ───────────────────────────────────────────────────────
+  async function fetchROMs() {
+    try {
+      const r = await fetch('/api/roms');
+      if (!r.ok) throw 0;
+      return await r.json();
+    } catch { return []; }
+  }
+
+  function startROM(path) {
+    document.getElementById('rom-select').classList.add('hidden');
+    document.getElementById('canvas-wrap').classList.remove('hidden');
+    document.getElementById('gamepad').classList.remove('hidden');
+    document.getElementById('back-btn').style.display = '';
+    ensureAudio();
+    loadROM(path);
+  }
+
+  function stopGame() {
+    if (rAF) { cancelAnimationFrame(rAF); rAF = null; }
+    nes = null;
+    document.getElementById('canvas-wrap').classList.add('hidden');
+    document.getElementById('gamepad').classList.add('hidden');
+    document.getElementById('back-btn').style.display = 'none';
+    document.getElementById('status-overlay').classList.remove('hidden');
+    document.getElementById('status-msg').textContent = 'ЗАГРУЗКА...';
+  }
+
+  async function buildROMList() {
     const container = document.getElementById('rom-select');
-    ROMS.forEach(rom => {
+    container.querySelectorAll('.rom-row').forEach(el => el.remove());
+
+    const roms = await fetchROMs();
+    const uploadArea = document.getElementById('upload-area');
+
+    roms.forEach(rom => {
+      const row = document.createElement('div');
+      row.className = 'rom-row';
+
       const btn = document.createElement('button');
       btn.className = 'rom-btn';
       btn.textContent = '▶  ' + rom.name;
-      btn.addEventListener('click', () => {
-        container.classList.add('hidden');
-        document.getElementById('canvas-wrap').classList.remove('hidden');
-        document.getElementById('gamepad').classList.remove('hidden');
-        ensureAudio();
-        loadROM(rom.path);
+      btn.addEventListener('click', () => startROM(rom.path));
+
+      const del = document.createElement('button');
+      del.className = 'del-btn';
+      del.textContent = '×';
+      del.setAttribute('aria-label', 'Удалить');
+      del.addEventListener('click', async () => {
+        const fname = rom.path.split('/').pop();
+        await fetch('/api/roms?name=' + encodeURIComponent(fname), { method: 'DELETE' });
+        buildROMList();
       });
-      container.appendChild(btn);
+
+      row.appendChild(btn);
+      row.appendChild(del);
+      container.insertBefore(row, uploadArea);
     });
-    // Если один ROM — авто-запуск
-    if (ROMS.length === 1) {
-      container.classList.add('hidden');
-      document.getElementById('canvas-wrap').classList.remove('hidden');
-      document.getElementById('gamepad').classList.remove('hidden');
-      ensureAudio();
-      loadROM(ROMS[0].path);
-    }
+
+    container.classList.remove('hidden');
   }
+
+  // ── Загрузка ROM-файла с телефона ─────────────────────────────────
+  function uploadROM(file) {
+    if (!file || !file.name.endsWith('.nes')) {
+      setUploadMsg('Только .nes файлы', true); return;
+    }
+    const prog = document.getElementById('upload-progress');
+    const fill = document.getElementById('prog-fill');
+    prog.classList.remove('hidden');
+    fill.style.width = '0';
+    fill.style.background = 'var(--green)';
+    setUploadMsg('ЗАГРУЗКА...');
+
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    const xhr = new XMLHttpRequest();
+    xhr.upload.onprogress = e => {
+      if (e.lengthComputable)
+        fill.style.width = Math.round(e.loaded / e.total * 100) + '%';
+    };
+    xhr.onload = () => {
+      if (xhr.status === 200) {
+        fill.style.width = '100%';
+        setUploadMsg('ГОТОВО!');
+        buildROMList();
+      } else {
+        fill.style.background = 'var(--red)';
+        setUploadMsg('ОШИБКА ' + xhr.status, true);
+      }
+    };
+    xhr.onerror = () => { fill.style.background = 'var(--red)'; setUploadMsg('ОШИБКА СЕТИ', true); };
+    xhr.open('POST', '/api/upload');
+    xhr.send(fd);
+  }
+
+  function setUploadMsg(msg, isErr = false) {
+    const el = document.getElementById('upload-msg');
+    el.textContent = msg;
+    el.style.color = isErr ? 'var(--red)' : 'var(--green)';
+  }
+
+  // ── Назад к ROM-списку ────────────────────────────────────────────
+  document.getElementById('back-btn').addEventListener('click', () => {
+    stopGame();
+    buildROMList();
+  });
+
+  // ── Загрузка ROM-файла ─────────────────────────────────────────────
+  document.getElementById('upload-btn').addEventListener('click', () => {
+    document.getElementById('rom-file').click();
+  });
+  document.getElementById('rom-file').addEventListener('change', e => {
+    if (e.target.files[0]) uploadROM(e.target.files[0]);
+    e.target.value = '';
+  });
 
   // ── Кнопка MUTE ───────────────────────────────────────────────────
   document.getElementById('mute-btn').addEventListener('click', () => {

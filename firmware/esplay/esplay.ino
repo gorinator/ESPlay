@@ -105,6 +105,80 @@ bool serveFile(const String& path) {
   return true;
 }
 
+// ─── ROM API ─────────────────────────────────────────────────────────
+
+File   _uf;   // файл текущей загрузки
+String _up;   // путь к нему (пусто → ошибка)
+
+// GET /api/roms — JSON-список .nes файлов из /nes/roms/
+void handleListRoms() {
+  String json = "[";
+  bool first = true;
+  File root = SPIFFS.open("/nes/roms");
+  if (root && root.isDirectory()) {
+    File f = root.openNextFile();
+    while (f) {
+      if (!f.isDirectory()) {
+        String n = String(f.name());
+        int sl = n.lastIndexOf('/');
+        if (sl >= 0) n = n.substring(sl + 1);
+        if (n.endsWith(".nes")) {
+          if (!first) json += ',';
+          first = false;
+          String d = n.substring(0, n.length() - 4);
+          json += "{\"name\":\"" + d + "\",\"path\":\"/nes/roms/" + n + "\"}";
+        }
+      }
+      f.close();
+      f = root.openNextFile();
+    }
+    root.close();
+  }
+  json += "]";
+  webServer.sendHeader("Cache-Control", "no-cache");
+  webServer.send(200, "application/json", json);
+}
+
+// Приём файла по чанкам (вызывается WebServer автоматически)
+void handleUploadChunk() {
+  HTTPUpload& up = webServer.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    _up = "";
+    String name = up.filename;
+    name.replace("\\", "/");
+    int sl = name.lastIndexOf('/');
+    if (sl >= 0) name = name.substring(sl + 1);
+    if (!name.endsWith(".nes") || name.length() < 5 || name.length() > 64) return;
+    _up = "/nes/roms/" + name;
+    _uf = SPIFFS.open(_up, FILE_WRITE);
+    if (!_uf) { _up = ""; Serial.println(F("[UPLOAD] open failed")); }
+    else        Serial.printf("[UPLOAD] %s\n", _up.c_str());
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (_uf) _uf.write(up.buf, up.currentSize);
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (_uf) { _uf.close(); Serial.printf("[UPLOAD] done %u B\n", (unsigned)up.totalSize); }
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    if (_uf) { _uf.close(); if (_up.length()) SPIFFS.remove(_up); _up = ""; }
+  }
+}
+
+// POST /api/upload — финальный ответ
+void handleUploadDone() {
+  if (_uf) _uf.close();
+  webServer.send(_up.length() ? 200 : 400, "application/json",
+    _up.length() ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"bad file\"}");
+}
+
+// DELETE /api/roms?name=file.nes
+void handleDeleteRom() {
+  String name = webServer.arg("name");
+  if (name.isEmpty() || name.indexOf('/') >= 0 || !name.endsWith(".nes")) {
+    webServer.send(400, "application/json", "{\"ok\":false}"); return;
+  }
+  bool ok = SPIFFS.remove("/nes/roms/" + name);
+  webServer.send(ok ? 200 : 404, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+}
+
 // ─── Captive portal: редирект любого URL на главную ──────────────────
 void captiveRedirect() {
   webServer.sendHeader("Location",
@@ -235,6 +309,11 @@ void setup() {
   webServer.on("/success.txt",                captiveRedirect);
   // Firefox
   webServer.on("/firefox-detect",             captiveRedirect);
+
+  // ROM API
+  webServer.on("/api/roms",   HTTP_GET,    handleListRoms);
+  webServer.on("/api/roms",   HTTP_DELETE, handleDeleteRom);
+  webServer.on("/api/upload", HTTP_POST,   handleUploadDone, handleUploadChunk);
 
   // Все остальные запросы → файлы из LittleFS
   webServer.onNotFound(handleRequest);
