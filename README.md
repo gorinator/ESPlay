@@ -1,6 +1,6 @@
 # ESPlay
 
-ESP32-C3 раздаёт ретро-игры по Wi-Fi. Подключаешься телефоном — играешь прямо в браузере. Интернет не нужен.
+ESP32 раздаёт ретро-игры по Wi-Fi. Подключаешься телефоном — играешь прямо в браузере. Интернет не нужен.
 
 <table>
   <tr>
@@ -25,7 +25,7 @@ Snake · Tetris · Breakout · Frogger · Sokoban · NES homebrew
 
 ## Железо
 
-ESP32-C3 SuperMini · RISC-V 160 MHz · 4 MB Flash · Wi-Fi 2.4 GHz · USB-C
+ESP32 · RISC-V 160 MHz · 4 MB Flash · Wi-Fi 2.4 GHz · USB-C
 
 ---
 
